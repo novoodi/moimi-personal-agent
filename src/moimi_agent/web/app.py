@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -113,9 +113,14 @@ def submit_hitl(req: HitlDecisionRequest) -> ScenarioRunResult:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+class AbTestRequest(BaseModel):
+    llm_mode: str | None = None
+
+
 @app.post("/api/ab-test")
-def run_ab_test() -> dict[str, Any]:
+def run_ab_test(req: AbTestRequest | None = Body(default=None)) -> dict[str, Any]:
     sc = _read_scenario("s06_personalization_ab_diff")
-    res_a = _orchestrator.run_scenario(sc)
-    res_b = _orchestrator.run_scenario(sc, profile_override=UserProfile(**sc["profile_b"]))
+    mode = req.llm_mode if req else None
+    res_a = _orchestrator.run_scenario(sc, llm_mode_override=mode)
+    res_b = _orchestrator.run_scenario(sc, llm_mode_override=mode, profile_override=UserProfile(**sc["profile_b"]))
     return {"profile_a": res_a.model_dump(), "profile_b": res_b.model_dump()}

@@ -93,7 +93,9 @@ class TwoTierRouter:
         if llm_mode == "gemini":
             from langchain.chat_models import init_chat_model
 
-            model_kwargs = {"api_key": settings.gemini_api_key} if settings.gemini_api_key else {}
+            model_kwargs = {"max_retries": 1}
+            if settings.gemini_api_key:
+                model_kwargs["api_key"] = settings.gemini_api_key
             low_llm = init_chat_model(settings.low_end_model, **model_kwargs)
             structured = low_llm.with_structured_output(RouterDecisionSchema)
             sys_prompt = (

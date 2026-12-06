@@ -1,11 +1,11 @@
 {
-  "run_id": "run_s01_rain_outdoor_urgent_a9f55ca4",
+  "run_id": "run_s01_rain_outdoor_urgent_d62af317",
   "scenario_id": "s01_rain_outdoor_urgent",
   "scenario_title": "D-2 한강 야외 모임 호우 예보 — 선제 실내 전환 & Guardrail 재시도 수렴",
-  "llm_mode_used": "scripted",
-  "router_model": "google_genai:gemini-2.5-flash-lite",
-  "deep_agent_model": "moimi-scripted-deep-agent",
-  "llm_call_count": 4,
+  "llm_mode_used": "gemini",
+  "router_model": "google_genai:gemini-3.5-flash-lite",
+  "deep_agent_model": "google_genai:gemini-3.5-flash",
+  "llm_call_count": 3,
   "gates": [
     {
       "gate_number": 1,
@@ -37,21 +37,11 @@
       "gate_number": 3,
       "gate_name": "72시간 이어보기 · 2단 LLM 라우터",
       "status": "ESCALATE",
-      "reason": "일정/날씨/장소/제약 변화 감지(source=weather) → Deep Agent 승격",
+      "reason": "3일 이내 여의도 피크닉 예정일(화요일 18시)에 호우 예보(강수확률 80%)가 발생하여 일정 재조정이 필요함",
       "llm_called": true,
       "details": {
         "route": "ESCALATE_DEEP_AGENT",
-        "router_model": "google_genai:gemini-2.5-flash-lite"
-      }
-    },
-    {
-      "gate_number": 5,
-      "gate_name": "모이미 3중 서버 검증 (Evidence · Guardrail · Reflection)",
-      "status": "RETRY",
-      "reason": "시도 1회 검증 실패 → 자가 수정 재시도: 다음 장소는 현재 영업하지 않거나 폐업/미존재 상태(CLOSED)입니다: 망원한강실내포차(폐업). 해당 장소를 반드시 제외하고 실제 영업 중(OPEN)인 대안 장소로 재추천하세요.\n사용자 명시 제약(선호/이동/고정일정) 위반이 감지되었습니다. 아래 사항을 수정해 재추천하세요:\n- [장소: 망원한강실내포차(폐업)] 위반: 야외 노천",
-      "llm_called": false,
-      "details": {
-        "attempt": 1
+        "router_model": "google_genai:gemini-3.5-flash-lite"
       }
     },
     {
@@ -75,18 +65,14 @@
       "gate_number": 5,
       "gate_name": "모이미 3중 서버 검증 (Evidence · Guardrail · Reflection)",
       "status": "PASS",
-      "reason": "원문 근거 5건 검증 통과 · Guardrail 통과 · Reflection 제약 준수 (시도 2회)",
+      "reason": "원문 근거 3건 검증 통과 (미확인 1건 제거) · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
       "llm_called": false,
       "details": {
-        "attempt": 2,
+        "attempt": 1,
         "places": [
           [
             "여의도 더현대 실내 다이닝",
             "OPEN"
-          ],
-          [
-            "여의도 파크원 라운지",
-            "UNKNOWN"
           ]
         ]
       }
@@ -136,8 +122,8 @@
     {
       "tool_name": "search_past_reviews",
       "args": {
-        "query": "여의도 한강공원 물빛광장 transit 좋아요: 실내 쾌적 싫어요: 야외 노천",
-        "top_k": 3
+        "query": "여의도 실내 모임 대안 후기",
+        "top_k": 5
       },
       "result_summary": "관련 후기 1건 검색",
       "read_only": true
@@ -154,33 +140,33 @@
     {
       "tool_name": "search_and_verify_places",
       "args": {
-        "query": "여의도 한강공원 물빛광장",
+        "query": "여의도 실내 모임",
         "city": "서울"
       },
       "result_summary": "장소 후보 3건 검증 완료",
       "read_only": true
     }
   ],
-  "verification_attempts": 2,
+  "verification_attempts": 1,
   "final_status": "PENDING_APPROVAL",
   "prepared_package": {
     "should_speak": true,
     "silence_reason": null,
     "urgency": "IMMEDIATE",
-    "headline": "[선제 대응] 여의도 한강 피크닉 모임 변경안 준비 완료 — 여의도 더현대 실내 다이닝",
+    "headline": "12월 8일 피크닉 모임 호우 예보에 따른 실내 장소 변경 제안",
     "schedule_diff": {
       "event_id": "cal_hangang_01",
-      "before_summary": "2026-12-08 18:00~20:00 @ 여의도 한강공원 물빛광장",
-      "after_summary": "2026-12-08 18:00~20:00 @ 여의도 더현대 실내 다이닝",
+      "before_summary": "여의도 한강 피크닉 모임 (여의도 한강공원 물빛광장, 18:00~20:00)",
+      "after_summary": "여의도 더현대 실내 다이닝 모임 (여의도 더현대 실내 다이닝, 18:00~20:00)",
       "new_date": "2026-12-08",
       "new_start": "18:00",
       "new_end": "20:00",
       "new_location": "여의도 더현대 실내 다이닝",
       "change_highlights": [
-        "장소 변경: 여의도 한강공원 물빛광장 → 여의도 더현대 실내 다이닝 [영업 확인(OPEN)]",
-        "기상 변수: 2026-12-08 강수확률 80% 반영 (실내 전환)"
+        "호우 예보에 따라 모임 장소를 실내 다이닝으로 변경",
+        "이동시간 12분 거리의 지하철역 직결 실내 장소 선정"
       ],
-      "conflict_resolved": "날씨/장소 상태/선호 제약 반영"
+      "conflict_resolved": "강수확률 80% 호우 예보로 인한 피크닉 차질을 30분 이내 지하철 직결 실내 장소 변경으로 해소"
     },
     "recommended_places": [
       {
@@ -192,66 +178,27 @@
         "atmosphere": "실내 쾌적·지하철 직결",
         "reason": "여의나루/여의도역 지하 연결 실내 쾌적 공간으로 우천 시 최적",
         "address": "서울 영등포구 여의대로 108"
-      },
-      {
-        "name": "여의도 파크원 라운지",
-        "category": "실내 레스토랑",
-        "status": "UNKNOWN",
-        "travel_minutes": 15,
-        "parking_available": true,
-        "atmosphere": "실내 쾌적",
-        "reason": "실내 라운지 대안 (외부 영업 상태 미확인)",
-        "address": "서울 영등포구 여의대로 108"
       }
     ],
-    "notice_draft": "안녕하세요! 2026-12-08 여의도 한강 피크닉 모임 관련 변경 제안드립니다.\n• 일정: 18:00~20:00 (기상/장소 조건 반영)\n• 추천 장소:\n- 여의도 더현대 실내 다이닝 (실내 다이닝/카페, OPEN, 이동 12분): 여의나루/여의도역 지하 연결 실내 쾌적 공간으로 우천 시 최적\n- 여의도 파크원 라운지 (실내 레스토랑, UNKNOWN, 이동 15분): 실내 라운지 대안 (외부 영업 상태 미확인)\n※ 일부 후보 장소는 외부 확인 불가(UNKNOWN) 상태이므로 방문 전 영업 확인이 필요합니다.\n확인 후 괜찮으시면 이대로 확정할게요!",
+    "notice_draft": "안녕하세요! 12월 8일(화) 18시 모임 장소가 강수확률 80% 호우 예보로 인해 '여의도 더현대 실내 다이닝'으로 변경되었습니다. 지하철역과 바로 연결되어 우산 없이 쾌적하게 이동하실 수 있습니다. 모임 시각은 기존과 동일하게 18:00에 진행됩니다.",
     "citations": [
       {
         "source_id": "ev_s01_weather_alert",
         "source_type": "weather",
-        "quote": "{\"source_id\": \"ev_s01_weather_alert\", \"city\": \"서울\", \"date\": \"2026-12-08\", \"summa"
-      },
-      {
-        "source_id": "cal_hangang_01",
-        "source_type": "calendar",
-        "quote": "2026-12-08 18:00~20:00 | 여의도 한강 피크닉 모임 @ 여의도 한강공원 물빛광장 (status=TENTATIVE)"
-      },
-      {
-        "source_id": "place:여의도 더현대 실내 다이닝",
-        "source_type": "place",
-        "quote": "여의도 더현대 실내 다이닝 status=OPEN"
-      },
-      {
-        "source_id": "place:여의도 파크원 라운지",
-        "source_type": "place",
-        "quote": "여의도 파크원 라운지 status=UNKNOWN"
+        "quote": "2026-12-08 18:00 여의도 강수확률 80% 호우 예보 — 야외 피크닉 진행 어려움"
       },
       {
         "source_id": "rev_01",
         "source_type": "review",
         "quote": "비 오는 날 여의도역 지하 연결이라 우산 없이 이동해서 편하고 쾌적했음"
-      }
-    ],
-    "proposed_actions": [
-      {
-        "tool_name": "commit_calendar_change",
-        "args": {
-          "event_id": "cal_hangang_01",
-          "new_date": "2026-12-08",
-          "new_start": "18:00",
-          "new_end": "20:00",
-          "new_location": "여의도 더현대 실내 다이닝",
-          "summary": "여의도 한강 피크닉 모임 (여의도 더현대 실내 다이닝)"
-        }
       },
       {
-        "tool_name": "finalize_group_notice",
-        "args": {
-          "room_id": "room_hangang_01",
-          "notice_text": "안녕하세요! 2026-12-08 여의도 한강 피크닉 모임 관련 변경 제안드립니다.\n• 일정: 18:00~20:00 (기상/장소 조건 반영)\n• 추천 장소:\n- 여의도 더현대 실내 다이닝 (실내 다이닝/카페, OPEN, 이동 12분): 여의나루/여의도역 지하 연결 실내 쾌적 공간으로 우천 시 최적\n- 여의도 파크원 라운지 (실내 레스토랑, UNKNOWN, 이동 15분): 실내 라운지 대안 (외부 영업 상태 미확인)\n※ 일부 후보 장소는 외부 확인 불가(UNKNOWN) 상태이므로 방문 전 영업 확인이 필요합니다.\n확인 후 괜찮으시면 이대로 확정할게요!"
-        }
+        "source_id": "user_jeonghyun",
+        "source_type": "profile",
+        "quote": "실내 쾌적"
       }
-    ]
+    ],
+    "proposed_actions": []
   },
   "pending_hitl_actions": [
     {
@@ -259,10 +206,10 @@
       "args": {
         "event_id": "cal_hangang_01",
         "new_date": "2026-12-08",
-        "new_start": "18:00",
+        "summary": "여의도 더현대 실내 다이닝 모임",
         "new_end": "20:00",
-        "new_location": "여의도 더현대 실내 다이닝",
-        "summary": "여의도 한강 피크닉 모임 (여의도 더현대 실내 다이닝)"
+        "new_start": "18:00",
+        "new_location": "여의도 더현대 실내 다이닝"
       },
       "allowed_decisions": [
         "approve",
@@ -273,8 +220,8 @@
     {
       "tool_name": "finalize_group_notice",
       "args": {
-        "room_id": "room_hangang_01",
-        "notice_text": "안녕하세요! 2026-12-08 여의도 한강 피크닉 모임 관련 변경 제안드립니다.\n• 일정: 18:00~20:00 (기상/장소 조건 반영)\n• 추천 장소:\n- 여의도 더현대 실내 다이닝 (실내 다이닝/카페, OPEN, 이동 12분): 여의나루/여의도역 지하 연결 실내 쾌적 공간으로 우천 시 최적\n- 여의도 파크원 라운지 (실내 레스토랑, UNKNOWN, 이동 15분): 실내 라운지 대안 (외부 영업 상태 미확인)\n※ 일부 후보 장소는 외부 확인 불가(UNKNOWN) 상태이므로 방문 전 영업 확인이 필요합니다.\n확인 후 괜찮으시면 이대로 확정할게요!"
+        "notice_text": "안녕하세요! 12월 8일(화) 18시 모임 장소가 강수확률 80% 호우 예보로 인해 '여의도 더현대 실내 다이닝'으로 변경되었습니다. 지하철역과 바로 연결되어 우산 없이 쾌적하게 이동하실 수 있습니다. 모임 시각은 기존과 동일하게 18:00에 진행됩니다.",
+        "room_id": "room_hangang_01"
       },
       "allowed_decisions": [
         "approve",
@@ -288,6 +235,6 @@
     "좋아요: 실내 쾌적",
     "싫어요: 야외 노천"
   ],
-  "langsmith_run_url": null,
+  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026)",
   "error": null
 }

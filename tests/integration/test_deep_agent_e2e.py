@@ -91,7 +91,7 @@ def test_s06_personalization_ab_diff_and_fastapi_console() -> None:
     assert resp_list.status_code == 200
     assert len(resp_list.json()) == 6
 
-    resp_ab = client.post("/api/ab-test")
+    resp_ab = client.post("/api/ab-test", json={"llm_mode": "scripted"})
     assert resp_ab.status_code == 200
     ab = resp_ab.json()
     place_a = ab["profile_a"]["prepared_package"]["recommended_places"][0]["name"]
@@ -101,7 +101,7 @@ def test_s06_personalization_ab_diff_and_fastapi_console() -> None:
     assert place_b == "종로3가 센트로타워 지하주차 다이닝"
 
     # Verify /api/run + /api/hitl edit flow
-    r_run = client.post("/api/run", json={"scenario_id": "s02_followup_schedule_conflict"})
+    r_run = client.post("/api/run", json={"scenario_id": "s02_followup_schedule_conflict", "llm_mode": "scripted"})
     assert r_run.status_code == 200
     run_id = r_run.json()["run_id"]
     r_hitl = client.post("/api/hitl", json={"run_id": run_id, "decision": "edit", "edited_start": "19:30"})

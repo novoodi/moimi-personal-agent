@@ -17,8 +17,8 @@ DEFAULT_ENV_PATH = PROJECT_ROOT / ".env"
 class Settings:
     llm_mode: Literal["auto", "gemini", "scripted"] = "auto"
     gemini_api_key: str = ""
-    low_end_model: str = "google_genai:gemini-2.5-flash-lite"
-    high_end_model: str = "google_genai:gemini-2.5-flash"
+    low_end_model: str = "google_genai:gemini-3.5-flash-lite"
+    high_end_model: str = "google_genai:gemini-3.5-flash"
     data_source_mode: Literal["fixture", "live"] = "fixture"
     weather_api_key: str = ""
     kakao_rest_api_key: str = ""
@@ -32,7 +32,7 @@ class Settings:
     @property
     def has_valid_gemini_key(self) -> bool:
         key = self.gemini_api_key.strip()
-        return key.startswith("AIza") and len(key) >= 30
+        return key.startswith(("AIza", "AQ.")) and len(key) >= 30
 
     def resolved_llm_mode(self, override: str | None = None) -> Literal["gemini", "scripted"]:
         mode = (override or self.llm_mode).strip().lower()
@@ -61,8 +61,8 @@ def load_settings(env_path: Path | None = None) -> Settings:
     return Settings(
         llm_mode=llm_mode,
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        low_end_model=os.getenv("LOW_END_MODEL", "google_genai:gemini-2.5-flash-lite").strip(),
-        high_end_model=os.getenv("HIGH_END_MODEL", "google_genai:gemini-2.5-flash").strip(),
+        low_end_model=os.getenv("LOW_END_MODEL", "google_genai:gemini-3.5-flash-lite").strip(),
+        high_end_model=os.getenv("HIGH_END_MODEL", "google_genai:gemini-3.5-flash").strip(),
         data_source_mode=data_source_mode,
         weather_api_key=os.getenv("WEATHER_API_KEY", "").strip(),
         kakao_rest_api_key=os.getenv("KAKAO_REST_API_KEY", "").strip(),

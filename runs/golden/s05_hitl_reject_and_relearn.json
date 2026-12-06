@@ -1,10 +1,10 @@
 {
-  "run_id": "run_s05_hitl_reject_and_relearn_33b162bc",
+  "run_id": "run_s05_hitl_reject_and_relearn_b6db8882",
   "scenario_id": "s05_hitl_reject_and_relearn",
   "scenario_title": "HITL 승인 거절 → 외부 미변경 보장 & 불호 학습 후 재추천 교체",
-  "llm_mode_used": "scripted",
-  "router_model": "google_genai:gemini-2.5-flash-lite",
-  "deep_agent_model": "moimi-scripted-deep-agent",
+  "llm_mode_used": "gemini",
+  "router_model": "google_genai:gemini-3.5-flash-lite",
+  "deep_agent_model": "google_genai:gemini-3.5-flash",
   "llm_call_count": 3,
   "gates": [
     {
@@ -37,11 +37,11 @@
       "gate_number": 3,
       "gate_name": "72시간 이어보기 · 2단 LLM 라우터",
       "status": "ESCALATE",
-      "reason": "일정/날씨/장소/제약 변화 감지(source=place) → Deep Agent 승격",
+      "reason": "금요일 저녁 모임의 기존 장소가 임시 휴무로 변경되어 대안 탐색이 필요합니다.",
       "llm_called": true,
       "details": {
         "route": "ESCALATE_DEEP_AGENT",
-        "router_model": "google_genai:gemini-2.5-flash-lite"
+        "router_model": "google_genai:gemini-3.5-flash-lite"
       }
     },
     {
@@ -110,7 +110,7 @@
       "gate_number": 5,
       "gate_name": "모이미 3중 서버 검증 (Evidence · Guardrail · Reflection)",
       "status": "PASS",
-      "reason": "원문 근거 3건 검증 통과 · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
+      "reason": "원문 근거 4건 검증 통과 (미확인 2건 제거) · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
       "llm_called": false,
       "details": {
         "attempt": 1,
@@ -150,8 +150,8 @@
     {
       "tool_name": "read_calendar_events",
       "args": {
-        "date_from": "2026-12-11",
-        "date_to": "2026-12-11"
+        "date_from": "",
+        "date_to": ""
       },
       "result_summary": "모임일정 1건, 고정일정 0건",
       "read_only": true
@@ -167,8 +167,8 @@
     {
       "tool_name": "search_past_reviews",
       "args": {
-        "query": "연남동 기존 후보(휴무) transit 좋아요: 연남동 저녁 모임",
-        "top_k": 3
+        "query": "연남동 저녁 모임",
+        "top_k": 5
       },
       "result_summary": "관련 후기 0건 검색",
       "read_only": true
@@ -185,7 +185,7 @@
     {
       "tool_name": "search_and_verify_places",
       "args": {
-        "query": "연남동 기존 후보(휴무)",
+        "query": "연남동",
         "city": "서울"
       },
       "result_summary": "장소 후보 2건 검증 완료",
@@ -198,19 +198,20 @@
     "should_speak": true,
     "silence_reason": null,
     "urgency": "IMMEDIATE",
-    "headline": "[선제 대응] 연남동 금요 모임 변경안 준비 완료 — 연남 조용한 한식 다이닝 온기",
+    "headline": "연남동 금요 모임 장소 변경 및 일정 반영 안내",
     "schedule_diff": {
       "event_id": "cal_yeonnam_05",
-      "before_summary": "2026-12-11 19:00~21:00 @ 연남동 기존 후보(휴무)",
-      "after_summary": "2026-12-11 19:00~21:00 @ 연남 조용한 한식 다이닝 온기",
+      "before_summary": "연남동 금요 모임 (연남동 기존 후보(휴무))",
+      "after_summary": "연남동 금요 모임 (연남 조용한 한식 다이닝 온기)",
       "new_date": "2026-12-11",
       "new_start": "19:00",
       "new_end": "21:00",
       "new_location": "연남 조용한 한식 다이닝 온기",
       "change_highlights": [
-        "장소 변경: 연남동 기존 후보(휴무) → 연남 조용한 한식 다이닝 온기 [영업 확인(OPEN)]"
+        "기존 후보 장소 임시 휴무에 따른 대체 장소 변경",
+        "선호도 반영 및 조건 충족 장소(연남 조용한 한식 다이닝 온기)로 확정"
       ],
-      "conflict_resolved": "날씨/장소 상태/선호 제약 반영"
+      "conflict_resolved": "기존 장소 임시 휴무 문제를 영업 중인 대체 장소로 변경하여 해소"
     },
     "recommended_places": [
       {
@@ -220,48 +221,34 @@
         "travel_minutes": 12,
         "parking_available": true,
         "atmosphere": "조용한 대화형 한식 다이닝",
-        "reason": "시끄럽지 않고 조용히 대화하기 좋은 연남동 저녁 식당",
+        "reason": "대화하기 좋은 연남동 저녁 식당",
         "address": "서울 마포구 연남동 381"
       }
     ],
-    "notice_draft": "안녕하세요! 2026-12-11 연남동 금요 모임 관련 변경 제안드립니다.\n• 일정: 19:00~21:00 (기상/장소 조건 반영)\n• 추천 장소:\n- 연남 조용한 한식 다이닝 온기 (조용한 한식 다이닝, OPEN, 이동 12분): 시끄럽지 않고 조용히 대화하기 좋은 연남동 저녁 식당\n확인 후 괜찮으시면 이대로 확정할게요!",
+    "notice_draft": "[모임 안내] 12월 11일(금) 19:00 연남동 모임 장소가 기존 후보의 임시 휴무로 인해 '연남 조용한 한식 다이닝 온기'로 변경되었습니다. 당일 맑은 날씨 속에 조용하고 편안한 저녁 모임 진행 예정이니 확인해 주세요.",
     "citations": [
       {
         "source_id": "ev_s05_place_closed",
-        "source_type": "place",
-        "quote": "[place@2026-12-06T14:10:00+09:00] 기존 후보 장소가 금요일 임시 휴무로 변경되어 연남동 저녁 모임 대안 탐색이 필요합"
+        "source_type": "calendar",
+        "quote": "기존 후보 장소가 금요일 임시 휴무로 변경되어 연남동 저녁 모임 대안 탐색이 필요합니다."
       },
       {
         "source_id": "cal_yeonnam_05",
         "source_type": "calendar",
-        "quote": "2026-12-11 19:00~21:00 | 연남동 금요 모임 @ 연남동 기존 후보(휴무) (status=TENTATIVE)"
+        "quote": "연남동 금요 모임"
       },
       {
-        "source_id": "place:연남 조용한 한식 다이닝 온기",
-        "source_type": "place",
-        "quote": "연남 조용한 한식 다이닝 온기 status=OPEN"
+        "source_id": "user_jeonghyun",
+        "source_type": "profile",
+        "quote": "시끄러운 이자카야"
+      },
+      {
+        "source_id": "weather:2026-12-11",
+        "source_type": "weather",
+        "quote": "맑음"
       }
     ],
-    "proposed_actions": [
-      {
-        "tool_name": "commit_calendar_change",
-        "args": {
-          "event_id": "cal_yeonnam_05",
-          "new_date": "2026-12-11",
-          "new_start": "19:00",
-          "new_end": "21:00",
-          "new_location": "연남 조용한 한식 다이닝 온기",
-          "summary": "연남동 금요 모임 (연남 조용한 한식 다이닝 온기)"
-        }
-      },
-      {
-        "tool_name": "finalize_group_notice",
-        "args": {
-          "room_id": "room_yeonnam_05",
-          "notice_text": "안녕하세요! 2026-12-11 연남동 금요 모임 관련 변경 제안드립니다.\n• 일정: 19:00~21:00 (기상/장소 조건 반영)\n• 추천 장소:\n- 연남 조용한 한식 다이닝 온기 (조용한 한식 다이닝, OPEN, 이동 12분): 시끄럽지 않고 조용히 대화하기 좋은 연남동 저녁 식당\n확인 후 괜찮으시면 이대로 확정할게요!"
-        }
-      }
-    ]
+    "proposed_actions": []
   },
   "pending_hitl_actions": [],
   "external_state_mutated": false,
@@ -269,6 +256,6 @@
     "좋아요: 연남동 저녁 모임",
     "싫어요: 시끄러운 이자카야"
   ],
-  "langsmith_run_url": null,
+  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026)",
   "error": null
 }

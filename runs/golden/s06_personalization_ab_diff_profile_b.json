@@ -1,10 +1,10 @@
 {
-  "run_id": "run_s06_personalization_ab_diff_10baaeaa",
+  "run_id": "run_s06_personalization_ab_diff_321232c6",
   "scenario_id": "s06_personalization_ab_diff_profile_b",
-  "scenario_title": "개인화 A/B 증명 — 동일 폐업 이벤트에 대해 이동수단·선호·후기에 따른 다른 추천",
-  "llm_mode_used": "scripted",
-  "router_model": "google_genai:gemini-2.5-flash-lite",
-  "deep_agent_model": "moimi-scripted-deep-agent",
+  "scenario_title": "개인화 A/B 증명 — 동일 폐업 이벤트에 대해 이동수단·선호·후기에 따른 다른 추천 [Profile B]",
+  "llm_mode_used": "gemini",
+  "router_model": "google_genai:gemini-3.5-flash-lite",
+  "deep_agent_model": "google_genai:gemini-3.5-flash-lite",
   "llm_call_count": 3,
   "gates": [
     {
@@ -37,11 +37,11 @@
       "gate_number": 3,
       "gate_name": "72시간 이어보기 · 2단 LLM 라우터",
       "status": "ESCALATE",
-      "reason": "일정/날씨/장소/제약 변화 감지(source=place) → Deep Agent 승격",
+      "reason": "예약했던 장소가 폐업하여 대체 장소 물색 및 일정 재조정이 필요합니다.",
       "llm_called": true,
       "details": {
         "route": "ESCALATE_DEEP_AGENT",
-        "router_model": "google_genai:gemini-2.5-flash-lite"
+        "router_model": "google_genai:gemini-3.5-flash-lite"
       }
     },
     {
@@ -65,7 +65,7 @@
       "gate_number": 5,
       "gate_name": "모이미 3중 서버 검증 (Evidence · Guardrail · Reflection)",
       "status": "PASS",
-      "reason": "원문 근거 4건 검증 통과 · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
+      "reason": "원문 근거 2건 검증 통과 · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
       "llm_called": false,
       "details": {
         "attempt": 1,
@@ -105,8 +105,8 @@
     {
       "tool_name": "read_calendar_events",
       "args": {
-        "date_from": "2026-12-13",
-        "date_to": "2026-12-13"
+        "date_from": "2026-12-01",
+        "date_to": "2026-12-10"
       },
       "result_summary": "모임일정 1건, 고정일정 0건",
       "read_only": true
@@ -122,8 +122,8 @@
     {
       "tool_name": "search_past_reviews",
       "args": {
-        "query": "익선동 옛집(폐업) car 좋아요: 주차 편리 싫어요: 골목 주차불가",
-        "top_k": 3
+        "query": "익선동 주차 점심",
+        "top_k": 5
       },
       "result_summary": "관련 후기 1건 검색",
       "read_only": true
@@ -131,17 +131,17 @@
     {
       "tool_name": "check_weather_forecast",
       "args": {
-        "city": "서울",
-        "date": "2026-12-13"
+        "city": "Seoul",
+        "date": "2026-12-06"
       },
-      "result_summary": "2026-12-13 맑음 (강수확률=10%)",
+      "result_summary": "2026-12-06 UNKNOWN (강수확률=None%)",
       "read_only": true
     },
     {
       "tool_name": "search_and_verify_places",
       "args": {
-        "query": "익선동 옛집(폐업)",
-        "city": "서울"
+        "query": "익선동 주차 식당",
+        "city": "Seoul"
       },
       "result_summary": "장소 후보 2건 검증 완료",
       "read_only": true
@@ -153,7 +153,7 @@
     "should_speak": true,
     "silence_reason": null,
     "urgency": "IMMEDIATE",
-    "headline": "[선제 대응] 주말 종로 점심 모임 변경안 준비 완료 — 종로3가 센트로타워 지하주차 다이닝",
+    "headline": "주말 종로 점심 모임",
     "schedule_diff": {
       "event_id": "cal_ikseon_06",
       "before_summary": "2026-12-13 12:30~14:30 @ 익선동 옛집(폐업)",
@@ -163,9 +163,9 @@
       "new_end": "14:30",
       "new_location": "종로3가 센트로타워 지하주차 다이닝",
       "change_highlights": [
-        "장소 변경: 익선동 옛집(폐업) → 종로3가 센트로타워 지하주차 다이닝 [영업 확인(OPEN)]"
+        "대안 장소: 종로3가 센트로타워 지하주차 다이닝"
       ],
-      "conflict_resolved": "날씨/장소 상태/선호 제약 반영"
+      "conflict_resolved": ""
     },
     "recommended_places": [
       {
@@ -179,7 +179,7 @@
         "address": "서울 종로구 돈화문로 30"
       }
     ],
-    "notice_draft": "안녕하세요! 2026-12-13 주말 종로 점심 모임 관련 변경 제안드립니다.\n• 일정: 12:30~14:30 (기상/장소 조건 반영)\n• 추천 장소:\n- 종로3가 센트로타워 지하주차 다이닝 (대형 복합몰 키친, OPEN, 이동 14분): 지하 3층 전용 주차장 2시간 무료 지원으로 자차 모임에 최적\n확인 후 괜찮으시면 이대로 확정할게요!",
+    "notice_draft": "[모임 안내] 예약했던 익선동 옛집이 폐업하여, 자차 이동 및 주차가 편리한 '종로3가 센트로타워 지하주차 다이닝'으로 장소를 변경하였습니다. 일요일 12:30 점심 모임 그대로 진행합니다!",
     "citations": [
       {
         "source_id": "ev_s06_closure",
@@ -187,52 +187,23 @@
         "quote": "[place@2026-12-06T14:20:00+09:00] 예약했던 '익선동 옛집(폐업)'이 영업 종료(CLOSED)로 확인되어 대체 장소가 "
       },
       {
-        "source_id": "cal_ikseon_06",
-        "source_type": "calendar",
-        "quote": "2026-12-13 12:30~14:30 | 주말 종로 점심 모임 @ 익선동 옛집(폐업) (status=TENTATIVE)"
-      },
-      {
         "source_id": "place:종로3가 센트로타워 지하주차 다이닝",
         "source_type": "place",
-        "quote": "종로3가 센트로타워 지하주차 다이닝 status=OPEN"
-      },
-      {
-        "source_id": "rev_06",
-        "source_type": "review",
-        "quote": "익선동 골목 주차 최악이라 자차 가져가면 절대 안 됨. 타워 지하주차 있는 곳 추천"
+        "quote": "종로3가 센트로타워 지하주차 다이닝"
       }
     ],
-    "proposed_actions": [
-      {
-        "tool_name": "commit_calendar_change",
-        "args": {
-          "event_id": "cal_ikseon_06",
-          "new_date": "2026-12-13",
-          "new_start": "12:30",
-          "new_end": "14:30",
-          "new_location": "종로3가 센트로타워 지하주차 다이닝",
-          "summary": "주말 종로 점심 모임 (종로3가 센트로타워 지하주차 다이닝)"
-        }
-      },
-      {
-        "tool_name": "finalize_group_notice",
-        "args": {
-          "room_id": "room_ikseon_06",
-          "notice_text": "안녕하세요! 2026-12-13 주말 종로 점심 모임 관련 변경 제안드립니다.\n• 일정: 12:30~14:30 (기상/장소 조건 반영)\n• 추천 장소:\n- 종로3가 센트로타워 지하주차 다이닝 (대형 복합몰 키친, OPEN, 이동 14분): 지하 3층 전용 주차장 2시간 무료 지원으로 자차 모임에 최적\n확인 후 괜찮으시면 이대로 확정할게요!"
-        }
-      }
-    ]
+    "proposed_actions": []
   },
   "pending_hitl_actions": [
     {
       "tool_name": "commit_calendar_change",
       "args": {
+        "summary": "주말 종로 점심 모임",
+        "new_end": "14:30",
         "event_id": "cal_ikseon_06",
         "new_date": "2026-12-13",
-        "new_start": "12:30",
-        "new_end": "14:30",
         "new_location": "종로3가 센트로타워 지하주차 다이닝",
-        "summary": "주말 종로 점심 모임 (종로3가 센트로타워 지하주차 다이닝)"
+        "new_start": "12:30"
       },
       "allowed_decisions": [
         "approve",
@@ -243,8 +214,8 @@
     {
       "tool_name": "finalize_group_notice",
       "args": {
-        "room_id": "room_ikseon_06",
-        "notice_text": "안녕하세요! 2026-12-13 주말 종로 점심 모임 관련 변경 제안드립니다.\n• 일정: 12:30~14:30 (기상/장소 조건 반영)\n• 추천 장소:\n- 종로3가 센트로타워 지하주차 다이닝 (대형 복합몰 키친, OPEN, 이동 14분): 지하 3층 전용 주차장 2시간 무료 지원으로 자차 모임에 최적\n확인 후 괜찮으시면 이대로 확정할게요!"
+        "notice_text": "[모임 안내] 예약했던 익선동 옛집이 폐업하여, 자차 이동 및 주차가 편리한 '종로3가 센트로타워 지하주차 다이닝'으로 장소를 변경하였습니다. 일요일 12:30 점심 모임 그대로 진행합니다!",
+        "room_id": "room_ikseon_06"
       },
       "allowed_decisions": [
         "approve",
@@ -258,6 +229,6 @@
     "좋아요: 주차 편리",
     "싫어요: 골목 주차불가"
   ],
-  "langsmith_run_url": null,
+  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026)",
   "error": null
 }

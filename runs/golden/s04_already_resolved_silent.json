@@ -1,10 +1,10 @@
 {
-  "run_id": "run_s04_already_resolved_silent_a63f7935",
+  "run_id": "run_s04_already_resolved_silent_b18ea765",
   "scenario_id": "s04_already_resolved_silent",
   "scenario_title": "원본 재확인 침묵 — 이미 확정 완료(CONFIRMED_LOCKED)된 모임 재수집 차단",
-  "llm_mode_used": "scripted",
-  "router_model": "google_genai:gemini-2.5-flash-lite",
-  "deep_agent_model": "moimi-scripted-deep-agent",
+  "llm_mode_used": "gemini",
+  "router_model": "google_genai:gemini-3.5-flash-lite",
+  "deep_agent_model": "google_genai:gemini-3.5-flash",
   "llm_call_count": 0,
   "gates": [
     {
