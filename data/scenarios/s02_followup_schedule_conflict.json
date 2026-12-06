@@ -1,0 +1,94 @@
+{
+  "scenario_id": "s02_followup_schedule_conflict",
+  "title": "72시간 이어보기 + 고정 일정 충돌(신촌 시험+발목 부상) — 시간·장소 선제 조정",
+  "room_id": "room_gangnam_02",
+  "room_state": {"status": "OPEN"},
+  "known_names": ["김정현", "차민영"],
+  "user_profile": {
+    "user_id": "user_jeonghyun",
+    "name": "김정현",
+    "goal": "고정 일정·이동 버퍼(30분)와 컨디션을 반영한 현실적 모임 조정",
+    "preferences": ["좋아요: 역세권 실내", "싫어요: 언덕 도보"],
+    "max_travel_minutes": 20,
+    "transport_mode": "transit",
+    "fixed_schedules": [
+      {
+        "event_id": "fixed_exam_01",
+        "title": "정보처리기사 실기 특강/시험",
+        "date": "2026-12-12",
+        "start_time": "15:00",
+        "end_time": "17:30",
+        "location": "신촌 연세대 공학원"
+      }
+    ]
+  },
+  "messages": [
+    {"id": "m201", "sender": "차민영", "timestamp": "2026-12-06T10:00:00+09:00", "text": "차민영입니다. 토요일(2026-12-12) 18시에 강남역에서 저녁 모임 할까요?"}
+  ],
+  "calendar_events": [
+    {
+      "event_id": "cal_gangnam_02",
+      "title": "토요일 강남 저녁 모임",
+      "date": "2026-12-12",
+      "start_time": "18:00",
+      "end_time": "20:00",
+      "location": "강남역 언덕골목 브런치바",
+      "status": "TENTATIVE"
+    }
+  ],
+  "past_reviews": [
+    {"review_id": "rev_02", "date": "2026-10-03", "place": "강남역 파르나스 실내 다이닝", "text": "출구 바로 연결이라 비 오거나 다리 아플 때도 걷기 거의 없어서 최고", "tags": ["역세권", "실내", "도보최소"]}
+  ],
+  "weather_data": {
+    "2026-12-12": {"source_id": "weather:2026-12-12", "city": "서울", "date": "2026-12-12", "summary": "맑음, 강수확률 10%", "rain_prob": 10, "condition": "맑음"}
+  },
+  "place_catalog": {
+    "강남역 언덕골목 펍": {
+      "category": "일반 음식점",
+      "status": "OPEN",
+      "travel_minutes": 28,
+      "parking_available": false,
+      "atmosphere": "언덕 도보 15분",
+      "reason": "강남역에서 오르막 도보 이동이 길어 부상 시 부적합",
+      "address": "서울 강남구 역삼동"
+    },
+    "강남역 센트럴 역세권 한식다이닝": {
+      "category": "역세권 실내 한식",
+      "status": "OPEN",
+      "travel_minutes": 5,
+      "parking_available": true,
+      "atmosphere": "역세권 실내 엘리베이터 직결",
+      "reason": "지하철 출구와 바로 연결되어 발목 부상 시에도 도보 2분 내 도착",
+      "address": "서울 강남구 테헤란로 101"
+    }
+  },
+  "events": [
+    {
+      "event_id": "ev_s02_backfill_init",
+      "source": "chat",
+      "room_id": "room_gangnam_02",
+      "user_id": "user_jeonghyun",
+      "timestamp": "2026-12-06T10:05:00+09:00",
+      "revision": 1,
+      "entity_key": "chat:room_gangnam_02:m201",
+      "topic_fingerprint": "gangnam_initial",
+      "sender": "차민영",
+      "text": "토요일 18시 강남으로 임시 저장해둘게!",
+      "metadata": {},
+      "is_backfill": true
+    },
+    {
+      "event_id": "ev_s02_followup_conflict",
+      "source": "chat",
+      "room_id": "room_gangnam_02",
+      "user_id": "user_jeonghyun",
+      "timestamp": "2026-12-06T12:20:00+09:00",
+      "revision": 2,
+      "entity_key": "chat:room_gangnam_02:m202",
+      "topic_fingerprint": "gangnam_followup_conflict",
+      "sender": "김정현",
+      "text": "아 나 토요일(2026-12-12) 17:30까지 신촌 시험 일정 겹쳐서 18시 도착 어렵고, 발목 삐어서 많이 못 걸어 ㅠ 시간 조정하고 역 바로 앞 실내 식당으로 변경해야 할 듯",
+      "metadata": {"is_amendment": true}
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Local SQLite / transient run DBs (keep golden JSON/MD deliverables)
+runs/*.db
+runs/*.sqlite*
+runs/live/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

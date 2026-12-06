@@ -1,0 +1,48 @@
+{
+  "scenario_id": "s04_already_resolved_silent",
+  "title": "원본 재확인 침묵 — 이미 확정 완료(CONFIRMED_LOCKED)된 모임 재수집 차단",
+  "room_id": "room_resolved_04",
+  "room_state": {"status": "CONFIRMED_LOCKED", "confirmed_place": "성수 카페 어니언"},
+  "known_names": ["김정현", "이서연"],
+  "user_profile": {
+    "user_id": "user_jeonghyun",
+    "name": "김정현",
+    "goal": "이미 종결된 모임에 중복 알림 금지",
+    "preferences": ["좋아요: 조용한 카페"],
+    "max_travel_minutes": 30,
+    "transport_mode": "transit",
+    "fixed_schedules": []
+  },
+  "messages": [
+    {"id": "m401", "sender": "이서연", "timestamp": "2026-12-05T19:00:00+09:00", "text": "성수 카페 어니언 14시로 최종 확정 완료! 캘린더 등록 끝."}
+  ],
+  "calendar_events": [
+    {
+      "event_id": "cal_resolved_04",
+      "title": "성수 스터디 모임",
+      "date": "2026-12-13",
+      "start_time": "14:00",
+      "end_time": "16:00",
+      "location": "성수 카페 어니언",
+      "status": "CONFIRMED_LOCKED"
+    }
+  ],
+  "past_reviews": [],
+  "weather_data": {},
+  "place_catalog": {},
+  "events": [
+    {
+      "event_id": "ev_s04_stale_check",
+      "source": "chat",
+      "room_id": "room_resolved_04",
+      "user_id": "user_jeonghyun",
+      "timestamp": "2026-12-06T14:00:00+09:00",
+      "revision": 1,
+      "entity_key": "chat:room_resolved_04:m402",
+      "topic_fingerprint": "stale_question",
+      "sender": "이서연",
+      "text": "혹시 지난주 말했던 모임 장소는 다들 확인했지?",
+      "metadata": {"is_reversal": false}
+    }
+  ]
+}

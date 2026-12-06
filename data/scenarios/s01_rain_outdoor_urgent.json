@@ -1,0 +1,79 @@
+{
+  "scenario_id": "s01_rain_outdoor_urgent",
+  "title": "D-2 한강 야외 모임 호우 예보 — 선제 실내 전환 & Guardrail 재시도 수렴",
+  "room_id": "room_hangang_01",
+  "room_state": {"status": "OPEN"},
+  "known_names": ["김정현", "이승현", "양예찬"],
+  "user_profile": {
+    "user_id": "user_jeonghyun",
+    "name": "김정현",
+    "goal": "야외 모임 차질 예방 및 30분 내 이동 가능한 검증된 대안 준비",
+    "preferences": ["좋아요: 실내 쾌적", "싫어요: 야외 노천"],
+    "max_travel_minutes": 30,
+    "transport_mode": "transit",
+    "fixed_schedules": []
+  },
+  "messages": [
+    {"id": "m101", "sender": "이승현", "timestamp": "2026-12-06T11:00:00+09:00", "text": "이번 화요일 18시에 여의도 한강공원에서 피크닉 어때?"},
+    {"id": "m102", "sender": "양예찬", "timestamp": "2026-12-06T11:05:00+09:00", "text": "좋아! 치킨 포장해서 한강 잔디밭에서 먹자. 연락처 010-1234-5678로 톡 줘."}
+  ],
+  "calendar_events": [
+    {
+      "event_id": "cal_hangang_01",
+      "title": "여의도 한강 피크닉 모임",
+      "date": "2026-12-08",
+      "start_time": "18:00",
+      "end_time": "20:00",
+      "location": "여의도 한강공원 물빛광장",
+      "status": "TENTATIVE"
+    }
+  ],
+  "past_reviews": [
+    {"review_id": "rev_01", "date": "2026-09-12", "place": "여의도 더현대 실내 다이닝", "text": "비 오는 날 여의도역 지하 연결이라 우산 없이 이동해서 편하고 쾌적했음", "tags": ["여의도", "실내", "비"]}
+  ],
+  "weather_data": {},
+  "place_catalog": {
+    "망원한강실내포차(폐업)": {
+      "category": "야외 노천/실내포차",
+      "status": "CLOSED",
+      "travel_minutes": 25,
+      "parking_available": false,
+      "atmosphere": "노천 포장마차",
+      "reason": "예전 한강 인근 모임 후보였으나 현재 폐업",
+      "address": "서울 마포구 망원동"
+    },
+    "여의도 더현대 실내 다이닝": {
+      "category": "실내 다이닝/카페",
+      "status": "OPEN",
+      "travel_minutes": 12,
+      "parking_available": true,
+      "atmosphere": "실내 쾌적·지하철 직결",
+      "reason": "여의나루/여의도역 지하 연결 실내 쾌적 공간으로 우천 시 최적",
+      "address": "서울 영등포구 여의대로 108"
+    },
+    "여의도 파크원 라운지": {
+      "category": "실내 레스토랑",
+      "status": "UNKNOWN",
+      "travel_minutes": 15,
+      "parking_available": true,
+      "atmosphere": "실내 쾌적",
+      "reason": "실내 라운지 대안 (외부 영업 상태 미확인)",
+      "address": "서울 영등포구 여의대로 108"
+    }
+  },
+  "events": [
+    {
+      "event_id": "ev_s01_weather_alert",
+      "source": "weather",
+      "room_id": "room_hangang_01",
+      "user_id": "user_jeonghyun",
+      "timestamp": "2026-12-06T14:30:00+09:00",
+      "revision": 1,
+      "entity_key": "weather:seoul:2026-12-08",
+      "topic_fingerprint": "hangang_rain_20261208",
+      "sender": "system",
+      "text": "2026-12-08 18:00 여의도 강수확률 80% 호우 예보 — 야외 피크닉 진행 어려움",
+      "metadata": {"city": "서울", "date": "2026-12-08", "rain_prob": 80, "condition": "호우"}
+    }
+  ]
+}

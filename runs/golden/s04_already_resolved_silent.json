@@ -1,0 +1,45 @@
+{
+  "run_id": "run_s04_already_resolved_silent_a63f7935",
+  "scenario_id": "s04_already_resolved_silent",
+  "scenario_title": "원본 재확인 침묵 — 이미 확정 완료(CONFIRMED_LOCKED)된 모임 재수집 차단",
+  "llm_mode_used": "scripted",
+  "router_model": "google_genai:gemini-2.5-flash-lite",
+  "deep_agent_model": "moimi-scripted-deep-agent",
+  "llm_call_count": 0,
+  "gates": [
+    {
+      "gate_number": 1,
+      "gate_name": "수집 · 리비전 장부 (Ledger)",
+      "status": "PASS",
+      "reason": "새 변경 사실 감지 (source=chat, rev=1, hash=bb4740ab10b940d9)",
+      "llm_called": false,
+      "details": {
+        "entity_key": "chat:room_resolved_04:m402",
+        "revision": 1,
+        "hash": "bb4740ab10b940d9"
+      }
+    },
+    {
+      "gate_number": 2,
+      "gate_name": "원본 재확인 · 사전 차단 (PreFilter)",
+      "status": "SILENT",
+      "reason": "SILENT_RESOLVED: 원본 재확인 결과 이미 'CONFIRMED_LOCKED' 상태로 종결된 모임입니다.",
+      "llm_called": false,
+      "details": {
+        "room_status": "CONFIRMED_LOCKED",
+        "is_reversal": false
+      }
+    }
+  ],
+  "tool_calls": [],
+  "verification_attempts": 0,
+  "final_status": "SILENT",
+  "prepared_package": null,
+  "pending_hitl_actions": [],
+  "external_state_mutated": false,
+  "updated_preferences": [
+    "좋아요: 조용한 카페"
+  ],
+  "langsmith_run_url": null,
+  "error": null
+}

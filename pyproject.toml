@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "moimi-personal-agent"
+version = "0.1.0"
+description = "Proactive personal meeting & schedule assistant built on LangChain Deep Agents and Moimi verification harness"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "deepagents>=0.7.45",
+    "pydantic>=2.10",
+    "python-dotenv>=1.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "httpx>=0.28",
+    "rich>=13.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+]
+
+[project.scripts]
+moimi-agent = "moimi_agent.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/moimi_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

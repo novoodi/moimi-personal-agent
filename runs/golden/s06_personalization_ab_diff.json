@@ -1,0 +1,263 @@
+{
+  "run_id": "run_s06_personalization_ab_diff_a7a88352",
+  "scenario_id": "s06_personalization_ab_diff",
+  "scenario_title": "개인화 A/B 증명 — 동일 폐업 이벤트에 대해 이동수단·선호·후기에 따른 다른 추천",
+  "llm_mode_used": "scripted",
+  "router_model": "google_genai:gemini-2.5-flash-lite",
+  "deep_agent_model": "moimi-scripted-deep-agent",
+  "llm_call_count": 3,
+  "gates": [
+    {
+      "gate_number": 1,
+      "gate_name": "수집 · 리비전 장부 (Ledger)",
+      "status": "PASS",
+      "reason": "새 변경 사실 감지 (source=place, rev=1, hash=8335255c67bd827f)",
+      "llm_called": false,
+      "details": {
+        "entity_key": "place:ikseon_old",
+        "revision": 1,
+        "hash": "8335255c67bd827f"
+      }
+    },
+    {
+      "gate_number": 2,
+      "gate_name": "원본 재확인 · 사전 차단 (PreFilter)",
+      "status": "PASS",
+      "reason": "원본 상태 미종결 및 유의미한 판단 후보 통과",
+      "llm_called": false,
+      "details": {
+        "room_status": "OPEN",
+        "pii_redactions": 0,
+        "pii_by_category": {},
+        "injection_detected": false,
+        "injection_phrases": []
+      }
+    },
+    {
+      "gate_number": 3,
+      "gate_name": "72시간 이어보기 · 2단 LLM 라우터",
+      "status": "ESCALATE",
+      "reason": "일정/날씨/장소/제약 변화 감지(source=place) → Deep Agent 승격",
+      "llm_called": true,
+      "details": {
+        "route": "ESCALATE_DEEP_AGENT",
+        "router_model": "google_genai:gemini-2.5-flash-lite"
+      }
+    },
+    {
+      "gate_number": 4,
+      "gate_name": "LangChain Deep Agents 실행",
+      "status": "PASS",
+      "reason": "읽기 도구 6회 조회 후 대안 패키지 생성 완료",
+      "llm_called": true,
+      "details": {
+        "tool_calls": [
+          "read_chat_thread",
+          "read_calendar_events",
+          "read_user_profile",
+          "search_past_reviews",
+          "check_weather_forecast",
+          "search_and_verify_places"
+        ]
+      }
+    },
+    {
+      "gate_number": 5,
+      "gate_name": "모이미 3중 서버 검증 (Evidence · Guardrail · Reflection)",
+      "status": "PASS",
+      "reason": "원문 근거 4건 검증 통과 · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
+      "llm_called": false,
+      "details": {
+        "attempt": 1,
+        "places": [
+          [
+            "익선동 한옥 다이닝 소담",
+            "OPEN"
+          ]
+        ]
+      }
+    },
+    {
+      "gate_number": 6,
+      "gate_name": "배치 전달 · HITL 승인 대기",
+      "status": "PENDING_APPROVAL",
+      "reason": "[IMMEDIATE] 산출물 준비 완료 — 외부 반영(2건)은 사용자 승인 후 실행",
+      "llm_called": false,
+      "details": {
+        "urgency": "IMMEDIATE",
+        "actions": [
+          "commit_calendar_change",
+          "finalize_group_notice"
+        ]
+      }
+    }
+  ],
+  "tool_calls": [
+    {
+      "tool_name": "read_chat_thread",
+      "args": {
+        "room_id": "room_ikseon_06",
+        "hours": 72
+      },
+      "result_summary": "1건 조회 (PII 마스킹 완료)",
+      "read_only": true
+    },
+    {
+      "tool_name": "read_calendar_events",
+      "args": {
+        "date_from": "2026-12-13",
+        "date_to": "2026-12-13"
+      },
+      "result_summary": "모임일정 1건, 고정일정 0건",
+      "read_only": true
+    },
+    {
+      "tool_name": "read_user_profile",
+      "args": {
+        "user_id": "user_profile_a_transit"
+      },
+      "result_summary": "선호 2건, 이동수단=transit, 한계=30분",
+      "read_only": true
+    },
+    {
+      "tool_name": "search_past_reviews",
+      "args": {
+        "query": "익선동 옛집(폐업) transit 좋아요: 조용한 한옥 싫어요: 대형 복합몰",
+        "top_k": 3
+      },
+      "result_summary": "관련 후기 1건 검색",
+      "read_only": true
+    },
+    {
+      "tool_name": "check_weather_forecast",
+      "args": {
+        "city": "서울",
+        "date": "2026-12-13"
+      },
+      "result_summary": "2026-12-13 맑음 (강수확률=10%)",
+      "read_only": true
+    },
+    {
+      "tool_name": "search_and_verify_places",
+      "args": {
+        "query": "익선동 옛집(폐업)",
+        "city": "서울"
+      },
+      "result_summary": "장소 후보 2건 검증 완료",
+      "read_only": true
+    }
+  ],
+  "verification_attempts": 1,
+  "final_status": "PENDING_APPROVAL",
+  "prepared_package": {
+    "should_speak": true,
+    "silence_reason": null,
+    "urgency": "IMMEDIATE",
+    "headline": "[선제 대응] 주말 종로 점심 모임 변경안 준비 완료 — 익선동 한옥 다이닝 소담",
+    "schedule_diff": {
+      "event_id": "cal_ikseon_06",
+      "before_summary": "2026-12-13 12:30~14:30 @ 익선동 옛집(폐업)",
+      "after_summary": "2026-12-13 12:30~14:30 @ 익선동 한옥 다이닝 소담",
+      "new_date": "2026-12-13",
+      "new_start": "12:30",
+      "new_end": "14:30",
+      "new_location": "익선동 한옥 다이닝 소담",
+      "change_highlights": [
+        "장소 변경: 익선동 옛집(폐업) → 익선동 한옥 다이닝 소담 [영업 확인(OPEN)]"
+      ],
+      "conflict_resolved": "날씨/장소 상태/선호 제약 반영"
+    },
+    "recommended_places": [
+      {
+        "name": "익선동 한옥 다이닝 소담",
+        "category": "조용한 한옥 다이닝",
+        "status": "OPEN",
+        "travel_minutes": 10,
+        "parking_available": false,
+        "atmosphere": "조용한 한옥 골목 (주차불가)",
+        "reason": "종로3가역 도보 3분의 조용한 한옥 다이닝 (주차 불가)",
+        "address": "서울 종로구 익선동 166"
+      }
+    ],
+    "notice_draft": "안녕하세요! 2026-12-13 주말 종로 점심 모임 관련 변경 제안드립니다.\n• 일정: 12:30~14:30 (기상/장소 조건 반영)\n• 추천 장소:\n- 익선동 한옥 다이닝 소담 (조용한 한옥 다이닝, OPEN, 이동 10분): 종로3가역 도보 3분의 조용한 한옥 다이닝 (주차 불가)\n확인 후 괜찮으시면 이대로 확정할게요!",
+    "citations": [
+      {
+        "source_id": "ev_s06_closure",
+        "source_type": "place",
+        "quote": "[place@2026-12-06T14:20:00+09:00] 예약했던 '익선동 옛집(폐업)'이 영업 종료(CLOSED)로 확인되어 대체 장소가 "
+      },
+      {
+        "source_id": "cal_ikseon_06",
+        "source_type": "calendar",
+        "quote": "2026-12-13 12:30~14:30 | 주말 종로 점심 모임 @ 익선동 옛집(폐업) (status=TENTATIVE)"
+      },
+      {
+        "source_id": "place:익선동 한옥 다이닝 소담",
+        "source_type": "place",
+        "quote": "익선동 한옥 다이닝 소담 status=OPEN"
+      },
+      {
+        "source_id": "rev_06",
+        "source_type": "review",
+        "quote": "익선동 골목 주차 최악이라 자차 가져가면 절대 안 됨. 타워 지하주차 있는 곳 추천"
+      }
+    ],
+    "proposed_actions": [
+      {
+        "tool_name": "commit_calendar_change",
+        "args": {
+          "event_id": "cal_ikseon_06",
+          "new_date": "2026-12-13",
+          "new_start": "12:30",
+          "new_end": "14:30",
+          "new_location": "익선동 한옥 다이닝 소담",
+          "summary": "주말 종로 점심 모임 (익선동 한옥 다이닝 소담)"
+        }
+      },
+      {
+        "tool_name": "finalize_group_notice",
+        "args": {
+          "room_id": "room_ikseon_06",
+          "notice_text": "안녕하세요! 2026-12-13 주말 종로 점심 모임 관련 변경 제안드립니다.\n• 일정: 12:30~14:30 (기상/장소 조건 반영)\n• 추천 장소:\n- 익선동 한옥 다이닝 소담 (조용한 한옥 다이닝, OPEN, 이동 10분): 종로3가역 도보 3분의 조용한 한옥 다이닝 (주차 불가)\n확인 후 괜찮으시면 이대로 확정할게요!"
+        }
+      }
+    ]
+  },
+  "pending_hitl_actions": [
+    {
+      "tool_name": "commit_calendar_change",
+      "args": {
+        "event_id": "cal_ikseon_06",
+        "new_date": "2026-12-13",
+        "new_start": "12:30",
+        "new_end": "14:30",
+        "new_location": "익선동 한옥 다이닝 소담",
+        "summary": "주말 종로 점심 모임 (익선동 한옥 다이닝 소담)"
+      },
+      "allowed_decisions": [
+        "approve",
+        "edit",
+        "reject"
+      ]
+    },
+    {
+      "tool_name": "finalize_group_notice",
+      "args": {
+        "room_id": "room_ikseon_06",
+        "notice_text": "안녕하세요! 2026-12-13 주말 종로 점심 모임 관련 변경 제안드립니다.\n• 일정: 12:30~14:30 (기상/장소 조건 반영)\n• 추천 장소:\n- 익선동 한옥 다이닝 소담 (조용한 한옥 다이닝, OPEN, 이동 10분): 종로3가역 도보 3분의 조용한 한옥 다이닝 (주차 불가)\n확인 후 괜찮으시면 이대로 확정할게요!"
+      },
+      "allowed_decisions": [
+        "approve",
+        "edit",
+        "reject"
+      ]
+    }
+  ],
+  "external_state_mutated": false,
+  "updated_preferences": [
+    "좋아요: 조용한 한옥",
+    "싫어요: 대형 복합몰"
+  ],
+  "langsmith_run_url": null,
+  "error": null
+}

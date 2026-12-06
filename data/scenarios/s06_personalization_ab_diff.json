@@ -1,0 +1,80 @@
+{
+  "scenario_id": "s06_personalization_ab_diff",
+  "title": "개인화 A/B 증명 — 동일 폐업 이벤트에 대해 이동수단·선호·후기에 따른 다른 추천",
+  "room_id": "room_ikseon_06",
+  "room_state": {"status": "OPEN"},
+  "known_names": ["김정현", "송민아"],
+  "user_profile": {
+    "user_id": "user_profile_a_transit",
+    "name": "프로필 A (대중교통·조용한 한옥)",
+    "goal": "대중교통 30분 내 조용한 한옥 다이닝 추천",
+    "preferences": ["좋아요: 조용한 한옥", "싫어요: 대형 복합몰"],
+    "max_travel_minutes": 30,
+    "transport_mode": "transit",
+    "fixed_schedules": []
+  },
+  "profile_b": {
+    "user_id": "user_profile_b_car",
+    "name": "프로필 B (자차·주차 필수)",
+    "goal": "주차 가능한 모임 장소로만 안전하게 대체",
+    "preferences": ["좋아요: 주차 편리", "싫어요: 골목 주차불가"],
+    "max_travel_minutes": 30,
+    "transport_mode": "car",
+    "fixed_schedules": []
+  },
+  "messages": [
+    {"id": "m601", "sender": "송민아", "timestamp": "2026-12-06T12:00:00+09:00", "text": "이번 주 일요일 점심 종로/익선동 쪽에서 보자!"}
+  ],
+  "calendar_events": [
+    {
+      "event_id": "cal_ikseon_06",
+      "title": "주말 종로 점심 모임",
+      "date": "2026-12-13",
+      "start_time": "12:30",
+      "end_time": "14:30",
+      "location": "익선동 옛집(폐업)",
+      "status": "TENTATIVE"
+    }
+  ],
+  "past_reviews": [
+    {"review_id": "rev_06", "date": "2026-10-18", "place": "익선동 골목", "text": "익선동 골목 주차 최악이라 자차 가져가면 절대 안 됨. 타워 지하주차 있는 곳 추천", "tags": ["익선동", "주차", "자차"]}
+  ],
+  "weather_data": {
+    "2026-12-13": {"source_id": "weather:2026-12-13", "city": "서울", "date": "2026-12-13", "summary": "맑음", "rain_prob": 10, "condition": "맑음"}
+  },
+  "place_catalog": {
+    "익선동 한옥 다이닝 소담": {
+      "category": "조용한 한옥 다이닝",
+      "status": "OPEN",
+      "travel_minutes": 10,
+      "parking_available": false,
+      "atmosphere": "조용한 한옥 골목 (주차불가)",
+      "reason": "종로3가역 도보 3분의 조용한 한옥 다이닝 (주차 불가)",
+      "address": "서울 종로구 익선동 166"
+    },
+    "종로3가 센트로타워 지하주차 다이닝": {
+      "category": "대형 복합몰 키친",
+      "status": "OPEN",
+      "travel_minutes": 14,
+      "parking_available": true,
+      "atmosphere": "대형 복합몰 내 주차 편리 레스토랑",
+      "reason": "지하 3층 전용 주차장 2시간 무료 지원으로 자차 모임에 최적",
+      "address": "서울 종로구 돈화문로 30"
+    }
+  },
+  "events": [
+    {
+      "event_id": "ev_s06_closure",
+      "source": "place",
+      "room_id": "room_ikseon_06",
+      "user_id": "user_profile_a_transit",
+      "timestamp": "2026-12-06T14:20:00+09:00",
+      "revision": 1,
+      "entity_key": "place:ikseon_old",
+      "topic_fingerprint": "ikseon_closure",
+      "sender": "system",
+      "text": "예약했던 '익선동 옛집(폐업)'이 영업 종료(CLOSED)로 확인되어 대체 장소가 필요합니다.",
+      "metadata": {"place_name": "익선동 옛집(폐업)", "status": "CLOSED"}
+    }
+  ]
+}
