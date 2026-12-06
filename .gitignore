@@ -24,3 +24,13 @@ runs/live/
 Thumbs.db
 .vscode/
 .idea/
+
+# Android subproject secrets & build artifacts (morimi-android)
+morimi-android/local.properties
+morimi-android/app/google-services.json
+morimi-android/.gradle/
+morimi-android/.kotlin/
+morimi-android/.idea/
+morimi-android/build/
+morimi-android/app/build/
+morimi-android/*.litertlm

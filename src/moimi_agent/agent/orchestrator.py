@@ -99,6 +99,7 @@ class ActiveRunSession:
     agent: Any
     config: dict[str, Any]
     result: ScenarioRunResult
+    close_ledger_on_finish: bool = True
     pending_action_names: list[str] = field(default_factory=list)
 
 
@@ -115,9 +116,23 @@ class MoimiProactiveOrchestrator:
         llm_mode_override: str | None = None,
         profile_override: UserProfile | None = None,
     ) -> ScenarioRunResult:
-        llm_mode = self.settings.resolved_llm_mode(llm_mode_override)
         ws = ScenarioWorkspace.from_scenario_dict(scenario_dict, profile_override=profile_override)
         ledger = LedgerStore(":memory:")
+        return self.run_workspace(
+            ws,
+            ledger=ledger,
+            llm_mode_override=llm_mode_override,
+            close_ledger_on_finish=True,
+        )
+
+    def run_workspace(
+        self,
+        ws: ScenarioWorkspace,
+        ledger: LedgerStore,
+        llm_mode_override: str | None = None,
+        close_ledger_on_finish: bool = True,
+    ) -> ScenarioRunResult:
+        llm_mode = self.settings.resolved_llm_mode(llm_mode_override)
         prefilter = PreFilter()
         run_id = f"run_{ws.scenario_id}_{uuid.uuid4().hex[:8]}"
 
@@ -197,7 +212,8 @@ class MoimiProactiveOrchestrator:
                 external_state_mutated=False,
                 updated_preferences=list(ws.user_profile.preferences),
             )
-            ledger.close()
+            if close_ledger_on_finish:
+                ledger.close()
             return result
 
         # Gate 4: Create & Run LangChain Deep Agent with HumanInTheLoopMiddleware
@@ -471,7 +487,8 @@ class MoimiProactiveOrchestrator:
                 external_state_mutated=False,
                 updated_preferences=list(ws.user_profile.preferences),
             )
-            ledger.close()
+            if close_ledger_on_finish:
+                ledger.close()
             return result
 
         # Record notified fact in Ledger & Gate 6 PENDING_APPROVAL
@@ -518,6 +535,7 @@ class MoimiProactiveOrchestrator:
             agent=deep_agent,
             config=thread_config,
             result=result,
+            close_ledger_on_finish=close_ledger_on_finish,
             pending_action_names=[a.tool_name for a in pending_actions],
         )
         return result
@@ -594,7 +612,8 @@ class MoimiProactiveOrchestrator:
             }
         )
         session.result = updated
-        session.ledger.close()
+        if session.close_ledger_on_finish:
+            session.ledger.close()
         return updated
 
     @staticmethod

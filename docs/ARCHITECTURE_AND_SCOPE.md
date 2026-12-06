@@ -25,6 +25,8 @@
 
 | 구분 | 모듈 / 파일 | 출처 및 역할 |
 |---|---|---|
+| **기존 자산 (Android 모이미 앱)** | `morimi-android/` (`D:\gemma4` `gemma4_V2` 기반) | 온디바이스 Gemma 4, EmbeddingGemma RAG, `PiiScrubber.kt`, Room DB, Compose 톡방·캘린더 UI + **신규 `DeepAgentBridgeService.kt` 및 선제형 HITL 배너 추가** |
+| **신규 구현 (모바일 브리지)** | `src/moimi_agent/web/mobile_bridge.py` | Android 앱의 마스킹된 대화·일정·후기·선호를 받아 `Deep Agents` 6단 관문과 HITL을 실행하는 `/api/mobile/observe` · `/api/mobile/hitl` |
 | **기존 자산 (모이미 Kotlin → Python 포팅)** | `src/moimi_agent/gates/pii_scrubber.py` | 모이미 `PiiScrubber.kt`의 이메일·전화·한국어 조사 경계 실명 마스킹·호칭 백스톱 로직 포팅 (+ 인젝션 탐지·격리 확장) |
 | **기존 자산 (포팅)** | `src/moimi_agent/harness/guardrail.py` | 모이미 `GuardrailService.kt` + `KakaoLocalService.kt`의 `OPEN`/`CLOSED`/`UNKNOWN` 3-상태 검증 및 fail-open 제거 로직 포팅 |
 | **기존 자산 (포팅 + 확장)** | `src/moimi_agent/harness/reflection.py` | 모이미 `ReflectionService.kt`의 정밀도 우선 `싫어요:` 불호 검출 포팅 + 이동시간 상한·자차 주차·고정일정+30분 버퍼 충돌 검사 신규 확장 |

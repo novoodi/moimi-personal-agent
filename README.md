@@ -5,9 +5,22 @@
 
 ---
 
-## 1. 프로젝트 개요
+## 1. 프로젝트 개요 (Android 온디바이스 모이미 × Python LangChain Deep Agents)
 
-기존 모임 AI 비서 **모이미(Moimi)**의 결정론적 검증 하네스(`PiiScrubber`, 3-상태 `Guardrail`, 불호 위반 `Reflection`, 후기 `RAG`)를 **Python `LangChain Deep Agents` (`deepagents`) 기반 선제형(Proactive) 퍼스널 에이전트**로 발전시킨 프로젝트입니다.
+기존 모임 AI 비서 **모이미(Moimi)** Android 앱(`morimi-android/`, `D:\gemma4` `gemma4_V2` 기반)의 온디바이스 프라이버시 방화벽(`Gemma 4` + `PiiScrubber.kt` + `EmbeddingGemma` 후기 RAG + Room DB)을 유지한 채, 백엔드 두뇌를 **Python `LangChain Deep Agents` (`deepagents`) 기반 선제형(Proactive) 퍼스널 에이전트**와 결합한 하이브리드 시스템입니다.
+
+```text
+📱 morimi-android (Android 앱 — 온디바이스 Edge)
+   · PiiScrubber.kt 실명·연락처 마스킹 (원문 미전송)
+   · 새 메시지·호우 특보·장소 휴무 자동 감지 → /api/mobile/observe
+   · 채팅방 상단 선제 제안 카드 + [승인] [수정] [거절+학습] HITL UI
+          │
+          ▼
+🧠 src/moimi_agent (Python LangChain Deep Agents 서버)
+   · Gate 1~2: 리비전 장부 + 잡담/기해결 LLM 0회 침묵
+   · Gate 3~4: 2단 라우터 → create_deep_agent (읽기 전용 도구 6종)
+   · Gate 5~6: Guardrail/Reflection/Evidence 검증 + HITL interrupt_on + LangSmith
+```
 
 ### 핵심 특징 (심사 기준 100점 대응)
 - **실제 유용성 (30점)**: 단톡방 일정 충돌·3일 내 악천후·예약 장소 폐업 감지 시 **① Before/After Diff 일정표 + ② 3-상태 검증 대안 장소 카드 + ③ 복사 가능한 단톡방 공지 초안** 3종 세트를 준비합니다.
@@ -59,9 +72,14 @@ uv run moimi-agent run-all
 # 개인화 A/B 비교 (s06: 대중교통 vs 자차+주차후기)
 uv run moimi-agent ab-test
 
-# 1페이지 로컬 데모 웹 콘솔 (http://127.0.0.1:8000)
-uv run moimi-agent serve --port 8000
+# 1페이지 로컬 데모 웹 콘솔 + Android 앱 백엔드 서버 동시 제공 (http://127.0.0.1:8001)
+uv run moimi-agent serve --port 8001
 ```
+
+### 4) Android 모이미 앱(`morimi-android`) 연동 실행
+- **에뮬레이터(`Galaxy_S25_Ultra`)**: 앱이 `http://10.0.2.2:8001`로 자동 연결됩니다.
+- **실기기(USB 연결)**: `adb reverse tcp:8001 tcp:8001` 실행 시 앱이 `http://127.0.0.1:8001`로 자동 연결됩니다.
+- **APK 빌드**: `morimi-android\gradlew.bat -p morimi-android testDebugUnitTest assembleDebug`
 
 ---
 

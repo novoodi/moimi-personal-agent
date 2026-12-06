@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from moimi_agent.agent.orchestrator import MoimiProactiveOrchestrator
 from moimi_agent.config import PROJECT_ROOT, load_settings
 from moimi_agent.gates.schemas import ScenarioRunResult, UserProfile
+from moimi_agent.web.mobile_bridge import MobileBridgeService, MobileObserveRequest
 
 SCENARIOS_DIR = PROJECT_ROOT / "data" / "scenarios"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -22,6 +23,7 @@ app = FastAPI(title="Moimi Proactive Personal Agent Console", version="0.1.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 _orchestrator = MoimiProactiveOrchestrator(load_settings())
+_mobile_bridge = MobileBridgeService(_orchestrator)
 
 
 class RunRequest(BaseModel):
@@ -124,3 +126,19 @@ def run_ab_test(req: AbTestRequest | None = Body(default=None)) -> dict[str, Any
     res_a = _orchestrator.run_scenario(sc, llm_mode_override=mode)
     res_b = _orchestrator.run_scenario(sc, llm_mode_override=mode, profile_override=UserProfile(**sc["profile_b"]))
     return {"profile_a": res_a.model_dump(), "profile_b": res_b.model_dump()}
+
+
+@app.post("/api/mobile/observe", response_model=ScenarioRunResult)
+def mobile_observe(req: MobileObserveRequest) -> ScenarioRunResult:
+    return _mobile_bridge.observe(req)
+
+
+@app.post("/api/mobile/hitl", response_model=ScenarioRunResult)
+def mobile_hitl(req: HitlDecisionRequest) -> ScenarioRunResult:
+    return submit_hitl(req)
+
+
+@app.post("/api/mobile/reset/{room_id}")
+def mobile_reset(room_id: str) -> dict[str, str]:
+    _mobile_bridge.reset_room(room_id)
+    return {"status": "reset", "room_id": room_id}
