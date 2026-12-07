@@ -93,7 +93,7 @@ class TwoTierRouter:
         if llm_mode == "gemini":
             from langchain.chat_models import init_chat_model
 
-            model_kwargs = {"max_retries": 1}
+            model_kwargs: dict[str, object] = {"max_retries": 1, "timeout": 15}
             if settings.gemini_api_key:
                 model_kwargs["api_key"] = settings.gemini_api_key
             low_llm = init_chat_model(settings.low_end_model, **model_kwargs)
@@ -104,16 +104,31 @@ class TwoTierRouter:
                 "일정 충돌, 3일 이내 악천후, 장소 폐업, 새로운 참석자 제약 변화가 있으면 'ESCALATE_DEEP_AGENT', "
                 "가벼운 참고 사항이면 'DIGEST', 개입 불필요/잡담이면 'SILENT'를 선택하세요."
             )
-            decision: RouterDecisionSchema = structured.invoke([
-                SystemMessage(content=sys_prompt),
-                HumanMessage(content=stitched),
-            ])
-            route_val = decision.route
-            reason_val = decision.reason
-            # Low confidence auto-escalation (Tyri router rule)
-            if route_val == "DIGEST" and decision.confidence < 0.7:
-                route_val = "ESCALATE_DEEP_AGENT"
-                reason_val += " (신뢰도 < 0.7로 상위 Deep Agent 승격)"
+            try:
+                decision: RouterDecisionSchema = structured.invoke([
+                    SystemMessage(content=sys_prompt),
+                    HumanMessage(content=stitched),
+                ])
+                route_val = decision.route
+                reason_val = decision.reason
+                # Low confidence auto-escalation (Tyri router rule)
+                if route_val == "DIGEST" and decision.confidence < 0.7:
+                    route_val = "ESCALATE_DEEP_AGENT"
+                    reason_val += " (신뢰도 < 0.7로 상위 Deep Agent 승격)"
+            except Exception:
+                if settings.llm_mode != "auto":
+                    raise
+                has_trigger = (
+                    event.source in ("weather", "place")
+                    or any(k in scrubbed_text for k in cls._TRIGGER_KEYWORDS)
+                    or bool(event.metadata.get("is_amendment"))
+                )
+                if has_trigger:
+                    route_val = "ESCALATE_DEEP_AGENT"
+                    reason_val = f"일정/날씨/장소/제약 변화 감지(source={event.source}, router failover) → Deep Agent 승격"
+                else:
+                    route_val = "SILENT"
+                    reason_val = "개입이 필요한 일정·환경 변화 없음 (router failover) → 침묵"
         else:
             # Deterministic scripted router mirroring low-end Gemini routing rules
             has_trigger = (

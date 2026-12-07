@@ -66,10 +66,14 @@ def list_scenarios() -> list[dict[str, Any]]:
             "title": d["title"],
             "room_id": d["room_id"],
             "room_status": d.get("room_state", {}).get("status", "OPEN"),
+            "room_state": d.get("room_state", {}),
             "user_profile": d["user_profile"],
             "has_profile_b": "profile_b" in d,
             "profile_b": d.get("profile_b"),
             "event_count": len(d.get("events", [])),
+            "messages": d.get("messages", []),
+            "events": d.get("events", []),
+            "calendar_events": d.get("calendar_events", []),
         })
     return out
 

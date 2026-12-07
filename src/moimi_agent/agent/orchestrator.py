@@ -225,7 +225,11 @@ class MoimiProactiveOrchestrator:
             if not use_scripted:
                 from langchain.chat_models import init_chat_model
 
-                model_kwargs: dict[str, Any] = {"max_retries": 1}
+                is_high_end = model_name_or_scripted == self.settings.high_end_model
+                model_kwargs: dict[str, Any] = {
+                    "max_retries": 0 if is_high_end else 1,
+                    "timeout": 20 if is_high_end else 30,
+                }
                 if self.settings.gemini_api_key:
                     model_kwargs["api_key"] = self.settings.gemini_api_key
                 model_obj = init_chat_model(model_name_or_scripted, **model_kwargs)
@@ -267,22 +271,19 @@ class MoimiProactiveOrchestrator:
             "<prepared_package> JSON을 출력하고 승인 필수 도구를 호출하세요."
         )
 
-        def _is_429(exc: Exception) -> bool:
-            txt = str(exc)
-            return "429" in txt or "RESOURCE_EXHAUSTED" in txt
-
         def _invoke_with_fallback(payload: Any, cfg: dict[str, Any]) -> dict[str, Any]:
             nonlocal deep_agent, deep_model_name, active_model, llm_mode, checkpointer, store
             try:
                 return deep_agent.invoke(payload, cfg)
             except Exception as exc:
-                if llm_mode != "gemini" or not _is_429(exc):
+                if llm_mode != "gemini" or not self._is_failover_error(exc):
                     raise
                 self._quota_exhausted_models.add(active_model)
+                ws.tool_calls.clear()
                 # First fallback: switch high_end -> low_end Gemini
                 if active_model != self.settings.low_end_model and self.settings.low_end_model not in self._quota_exhausted_models:
                     active_model = self.settings.low_end_model
-                    deep_model_name = f"{active_model} (429-fallback)"
+                    deep_model_name = f"{active_model} (failover)"
                     checkpointer = InMemorySaver()
                     store = InMemoryStore()
                     deep_agent = _build_agent_for_model(active_model, use_scripted=False)
@@ -292,13 +293,14 @@ class MoimiProactiveOrchestrator:
                             cfg,
                         )
                     except Exception as exc2:
-                        if not _is_429(exc2):
+                        if not self._is_failover_error(exc2):
                             raise
                         self._quota_exhausted_models.add(active_model)
+                        ws.tool_calls.clear()
                 # Second fallback when LLM_MODE=auto: scripted DeepAgent model
                 if self.settings.llm_mode == "auto":
                     llm_mode = "scripted"
-                    deep_model_name = "moimi-scripted-deep-agent (429-fallback)"
+                    deep_model_name = "moimi-scripted-deep-agent (failover)"
                     checkpointer = InMemorySaver()
                     store = InMemoryStore()
                     deep_agent = _build_agent_for_model(deep_model_name, use_scripted=True)
@@ -588,7 +590,26 @@ class MoimiProactiveOrchestrator:
             reason = f"사용자 거절(reject) → 외부 미반영 보장 및 선호 학습({learned or '취소'})"
 
         if pending:
-            session.agent.invoke(Command(resume={"decisions": decisions}), session.config)
+            try:
+                session.agent.invoke(Command(resume={"decisions": decisions}), session.config)
+            except Exception as exc:
+                if not self._is_failover_error(exc) or self.settings.llm_mode != "auto":
+                    raise
+                # Tool execution may not yet have run if interrupt resume failed before ToolNode;
+                # apply approved/edited tools directly so HITL control remains deterministic.
+                if decision in ("approve", "edit") and not ws.external_state_mutated:
+                    _, action_tools = build_tools(ws, self.settings)
+                    tool_map = {t.name: t for t in action_tools}
+                    for act, dec in zip(pending, decisions):
+                        tool_fn = tool_map.get(act.tool_name)
+                        if tool_fn is not None:
+                            call_args = (
+                                dec.get("edited_action", {}).get("args", act.args)
+                                if decision == "edit"
+                                else act.args
+                            )
+                            tool_fn.invoke(call_args)
+                reason += " (post-tool LLM failover)"
 
         updated_gates = list(session.result.gates) + [
             GateTrace(
@@ -615,6 +636,23 @@ class MoimiProactiveOrchestrator:
         if session.close_ledger_on_finish:
             session.ledger.close()
         return updated
+
+    @staticmethod
+    def _is_failover_error(exc: Exception) -> bool:
+        txt = str(exc).lower()
+        return any(
+            marker in txt
+            for marker in (
+                "429",
+                "resource_exhausted",
+                "504",
+                "deadline_exceeded",
+                "503",
+                "unavailable",
+                "timed out",
+                "timeout",
+            )
+        )
 
     @staticmethod
     def _learn_preference_from_rejection(note: str) -> str:
@@ -763,4 +801,7 @@ class MoimiProactiveOrchestrator:
                 for _ in reqs:
                     decisions.append({"type": "reject", "message": f"[USER_REJECTED_FINAL] {reason}"})
             if decisions:
-                agent.invoke(Command(resume={"decisions": decisions}), config)
+                try:
+                    agent.invoke(Command(resume={"decisions": decisions}), config)
+                except Exception:
+                    pass

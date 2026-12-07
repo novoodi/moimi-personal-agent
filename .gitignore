@@ -34,3 +34,7 @@ morimi-android/.idea/
 morimi-android/build/
 morimi-android/app/build/
 morimi-android/*.litertlm
+
+# Web UI (Vite + React + Astryx)
+web-ui/node_modules/
+web-ui/dist/
