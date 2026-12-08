@@ -26,7 +26,7 @@ from moimi_agent.web.mobile_bridge import MobileBridgeService, MobileObserveRequ
 from moimi_agent.web.storage import AppDatabase
 from moimi_agent.web.ws_hub import RoomConnectionManager
 
-SCENARIOS_DIR = PROJECT_ROOT / "data" / "scenarios"
+SCENARIOS_DIR = Path(os.getenv("MOIMI_SCENARIOS_DIR", str(PROJECT_ROOT / "data" / "scenarios")))
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 _ROOM_METADATA: dict[str, dict[str, str]] = {
@@ -70,6 +70,7 @@ _orchestrator = MoimiProactiveOrchestrator(_settings)
 _mobile_bridge = MobileBridgeService(_orchestrator)
 
 _db_path = Path(os.getenv("MOIMI_DB_PATH", str(PROJECT_ROOT / "data" / "moimi_app.db")))
+_db_path.parent.mkdir(parents=True, exist_ok=True)
 _db = AppDatabase(_db_path)
 _db.seed_presets(SCENARIOS_DIR, _ROOM_METADATA)
 _shared_ledger = LedgerStore(_db_path)
