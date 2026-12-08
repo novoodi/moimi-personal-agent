@@ -134,6 +134,21 @@ def _google_oauth_enabled() -> bool:
     )
 
 
+def _kakao_oauth_client_id() -> str:
+    return _settings.kakao_oauth_client_id.strip() or _settings.kakao_rest_api_key.strip()
+
+
+def _kakao_oauth_enabled() -> bool:
+    return bool(_kakao_oauth_client_id())
+
+
+def _request_base_url(request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    if request.headers.get("x-forwarded-proto", "").lower() == "https" and base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
+    return base
+
+
 class RunRequest(BaseModel):
     scenario_id: str
     llm_mode: str | None = None
@@ -288,7 +303,10 @@ def auth_me(request: Request) -> dict[str, Any]:
     return {
         "authenticated": user is not None,
         "user": user,
-        "oauth": {"google_enabled": _google_oauth_enabled()},
+        "oauth": {
+            "google_enabled": _google_oauth_enabled(),
+            "kakao_enabled": _kakao_oauth_enabled(),
+        },
     }
 
 
@@ -330,10 +348,7 @@ def auth_google_login(request: Request, join: str = "") -> RedirectResponse:
         raise HTTPException(status_code=503, detail="Google OAuth가 설정되지 않았습니다.")
     state = secrets.token_urlsafe(16)
     _oauth_states[state] = join
-    base = str(request.base_url).rstrip("/")
-    if request.headers.get("x-forwarded-proto", "").lower() == "https" and base.startswith("http://"):
-        base = "https://" + base[len("http://"):]
-    redirect_uri = f"{base}/api/auth/google/callback"
+    redirect_uri = f"{_request_base_url(request)}/api/auth/google/callback"
     qs = urlencode(
         {
             "client_id": _settings.google_oauth_client_id,
@@ -356,10 +371,7 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
         raise HTTPException(status_code=400, detail="유효하지 않은 OAuth 요청입니다.")
     join_token = _oauth_states.pop(state, "")
 
-    base = str(request.base_url).rstrip("/")
-    if request.headers.get("x-forwarded-proto", "").lower() == "https" and base.startswith("http://"):
-        base = "https://" + base[len("http://"):]
-    redirect_uri = f"{base}/api/auth/google/callback"
+    redirect_uri = f"{_request_base_url(request)}/api/auth/google/callback"
 
     def _exchange() -> dict[str, Any]:
         tok_resp = httpx.post(
@@ -392,6 +404,92 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
         raise HTTPException(status_code=400, detail="Google 계정 이메일을 가져올 수 없습니다.")
 
     user = _db.upsert_oauth_user(email=email, display_name=name, provider="google")
+    sess_token = _db.create_session(user["user_id"])
+    dest = f"/?join={join_token}" if join_token else "/"
+    resp = RedirectResponse(dest)
+    _set_session_cookie(resp, request, sess_token)
+    return resp
+
+
+@app.get("/api/auth/kakao/login")
+def auth_kakao_login(request: Request, join: str = "") -> RedirectResponse:
+    if not _kakao_oauth_enabled():
+        raise HTTPException(status_code=503, detail="카카오 로그인이 설정되지 않았습니다.")
+    state = secrets.token_urlsafe(16)
+    _oauth_states[state] = join
+    redirect_uri = f"{_request_base_url(request)}/api/auth/kakao/callback"
+    qs = urlencode(
+        {
+            "client_id": _kakao_oauth_client_id(),
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "state": state,
+        }
+    )
+    return RedirectResponse(f"https://kauth.kakao.com/oauth/authorize?{qs}")
+
+
+@app.get("/api/auth/kakao/callback")
+async def auth_kakao_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+) -> RedirectResponse:
+    if not _kakao_oauth_enabled():
+        raise HTTPException(status_code=503, detail="카카오 로그인이 설정되지 않았습니다.")
+    if error:
+        if state:
+            _oauth_states.pop(state, None)
+        return RedirectResponse("/")
+    if not code or state not in _oauth_states:
+        raise HTTPException(status_code=400, detail="유효하지 않은 카카오 OAuth 요청입니다.")
+    join_token = _oauth_states.pop(state, "")
+
+    redirect_uri = f"{_request_base_url(request)}/api/auth/kakao/callback"
+    client_id = _kakao_oauth_client_id()
+    client_secret = _settings.kakao_oauth_client_secret.strip()
+
+    def _exchange() -> dict[str, Any]:
+        token_payload: dict[str, str] = {
+            "grant_type": "authorization_code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "code": code,
+        }
+        if client_secret:
+            token_payload["client_secret"] = client_secret
+        tok_resp = httpx.post(
+            "https://kauth.kakao.com/oauth/token",
+            data=token_payload,
+            timeout=8.0,
+        )
+        if tok_resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="카카오 토큰 교환에 실패했습니다.")
+        access_token = tok_resp.json().get("access_token", "")
+        info_resp = httpx.get(
+            "https://kapi.kakao.com/v2/user/me",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=8.0,
+        )
+        if info_resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="카카오 사용자 정보 조회에 실패했습니다.")
+        return info_resp.json()
+
+    info = await anyio.to_thread.run_sync(_exchange)
+    kakao_id = str(info.get("id") or "").strip()
+    if not kakao_id:
+        raise HTTPException(status_code=400, detail="카카오 사용자 식별자를 가져올 수 없습니다.")
+
+    account = info.get("kakao_account") if isinstance(info.get("kakao_account"), dict) else {}
+    profile = account.get("profile") if isinstance(account.get("profile"), dict) else {}
+    properties = info.get("properties") if isinstance(info.get("properties"), dict) else {}
+    nickname = str(
+        profile.get("nickname") or properties.get("nickname") or f"카카오_{kakao_id[-4:]}"
+    ).strip()
+    email = str(account.get("email") or "").strip() or f"kakao_{kakao_id}@kakao.local"
+
+    user = _db.upsert_oauth_user(email=email, display_name=nickname, provider="kakao")
     sess_token = _db.create_session(user["user_id"])
     dest = f"/?join={join_token}" if join_token else "/"
     resp = RedirectResponse(dest)

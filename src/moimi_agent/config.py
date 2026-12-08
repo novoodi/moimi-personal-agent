@@ -48,6 +48,8 @@ class Settings:
     public_beta_ip_rpm: int = 0
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
+    kakao_oauth_client_id: str = ""
+    kakao_oauth_client_secret: str = ""
 
     @property
     def has_valid_gemini_key(self) -> bool:
@@ -144,4 +146,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         public_beta_ip_rpm=_parse_int("PUBLIC_BETA_IP_RPM", 0),
         google_oauth_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
         google_oauth_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
+        kakao_oauth_client_id=os.getenv("KAKAO_CLIENT_ID", "").strip(),
+        kakao_oauth_client_secret=os.getenv("KAKAO_CLIENT_SECRET", "").strip(),
     )

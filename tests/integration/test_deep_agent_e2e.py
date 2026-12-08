@@ -455,3 +455,81 @@ def test_private_room_isolation_and_invite_join() -> None:
         assert user_b.delete(f"/api/rooms/{room_key}").status_code == 403
     finally:
         assert user_a.delete(f"/api/rooms/{room_key}").status_code == 200
+
+
+def test_kakao_oauth_login_and_callback_flow(monkeypatch) -> None:
+    from urllib.parse import parse_qs, urlparse
+    import uuid
+    import moimi_agent.web.app as web_app
+
+    monkeypatch.setattr(
+        web_app,
+        "_settings",
+        replace(
+            web_app._settings,
+            kakao_oauth_client_id="test_kakao_rest_key",
+            kakao_oauth_client_secret="",
+        ),
+    )
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    kakao_uid = int(uuid.uuid4().hex[:8], 16)
+
+    def _fake_post(url: str, data: dict | None = None, **kwargs):
+        assert url == "https://kauth.kakao.com/oauth/token"
+        assert data is not None
+        assert data["client_id"] == "test_kakao_rest_key"
+        assert "client_secret" not in data
+        return _FakeResp(200, {"access_token": "fake_kakao_access_token"})
+
+    def _fake_get(url: str, headers: dict | None = None, **kwargs):
+        assert url == "https://kapi.kakao.com/v2/user/me"
+        assert headers is not None
+        assert headers["Authorization"] == "Bearer fake_kakao_access_token"
+        return _FakeResp(
+            200,
+            {
+                "id": kakao_uid,
+                "kakao_account": {"profile": {"nickname": "카카오테스터"}},
+            },
+        )
+
+    monkeypatch.setattr(web_app.httpx, "post", _fake_post)
+    monkeypatch.setattr(web_app.httpx, "get", _fake_get)
+
+    client = TestClient(app)
+    me_before = client.get("/api/auth/me")
+    assert me_before.status_code == 200
+    assert me_before.json()["oauth"]["kakao_enabled"] is True
+
+    login_resp = client.get("/api/auth/kakao/login?join=testinvite", follow_redirects=False)
+    assert login_resp.status_code == 307
+    loc = login_resp.headers["location"]
+    assert loc.startswith("https://kauth.kakao.com/oauth/authorize?")
+    qs = parse_qs(urlparse(loc).query)
+    assert qs["client_id"] == ["test_kakao_rest_key"]
+    assert qs["redirect_uri"][0].endswith("/api/auth/kakao/callback")
+    state = qs["state"][0]
+
+    cb_resp = client.get(
+        f"/api/auth/kakao/callback?code=fake_code&state={state}",
+        follow_redirects=False,
+    )
+    assert cb_resp.status_code == 307
+    assert cb_resp.headers["location"] == "/?join=testinvite"
+    assert "moimi_session" in cb_resp.cookies
+
+    me_after = client.get("/api/auth/me")
+    assert me_after.status_code == 200
+    me_json = me_after.json()
+    assert me_json["authenticated"] is True
+    assert me_json["user"]["display_name"] == "카카오테스터"
+    assert me_json["user"]["auth_provider"] == "kakao"
+    assert me_json["user"]["email"] == f"kakao_{kakao_uid}@kakao.local"

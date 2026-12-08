@@ -91,6 +91,7 @@ export interface AuthState {
   user: AuthUser | null;
   oauth: {
     google_enabled: boolean;
+    kakao_enabled: boolean;
   };
 }
 

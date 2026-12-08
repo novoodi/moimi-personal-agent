@@ -14,6 +14,7 @@ interface AuthDialogProps {
   isOpen: boolean;
   subtitle?: string;
   googleEnabled: boolean;
+  kakaoEnabled: boolean;
   pendingInviteToken?: string | null;
   onOpenChange: (open: boolean) => void;
   onAuthenticated: (user: AuthUser) => Promise<void>;
@@ -23,6 +24,7 @@ export function AuthDialog({
   isOpen,
   subtitle,
   googleEnabled,
+  kakaoEnabled,
   pendingInviteToken,
   onOpenChange,
   onAuthenticated,
@@ -57,6 +59,13 @@ export function AuthDialog({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleKakaoLogin = () => {
+    const query = pendingInviteToken
+      ? `?join=${encodeURIComponent(pendingInviteToken)}`
+      : '';
+    window.location.href = `/api/auth/kakao/login${query}`;
   };
 
   const handleGoogleLogin = () => {
@@ -149,15 +158,27 @@ export function AuthDialog({
           />
         </HStack>
 
-        {googleEnabled && (
+        {(kakaoEnabled || googleEnabled) && (
           <>
             <Divider />
-            <Button
-              label="Google 계정으로 계속하기"
-              variant="secondary"
-              width="100%"
-              onClick={handleGoogleLogin}
-            />
+            <VStack gap={2}>
+              {kakaoEnabled && (
+                <Button
+                  label="카카오로 계속하기"
+                  variant="secondary"
+                  width="100%"
+                  onClick={handleKakaoLogin}
+                />
+              )}
+              {googleEnabled && (
+                <Button
+                  label="Google 계정으로 계속하기"
+                  variant="secondary"
+                  width="100%"
+                  onClick={handleGoogleLogin}
+                />
+              )}
+            </VStack>
           </>
         )}
 

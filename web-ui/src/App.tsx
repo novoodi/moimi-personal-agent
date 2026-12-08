@@ -210,6 +210,7 @@ function MoimiConsole({
 
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [kakaoOAuthEnabled, setKakaoOAuthEnabled] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authSubtitle, setAuthSubtitle] = useState<string | undefined>(
     undefined,
@@ -282,6 +283,7 @@ function MoimiConsole({
         if (!active) return;
         setAuthUser(authState.user);
         setGoogleOAuthEnabled(authState.oauth.google_enabled);
+        setKakaoOAuthEnabled(Boolean(authState.oauth.kakao_enabled));
 
         let roomsList = initialRooms;
         let selectedRoom: ScenarioItem | null = null;
@@ -1491,6 +1493,7 @@ function MoimiConsole({
         isOpen={isAuthOpen}
         subtitle={authSubtitle}
         googleEnabled={googleOAuthEnabled}
+        kakaoEnabled={kakaoOAuthEnabled}
         pendingInviteToken={pendingInviteToken}
         onOpenChange={setIsAuthOpen}
         onAuthenticated={handleAuthenticated}
