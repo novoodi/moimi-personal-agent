@@ -1,7 +1,7 @@
 # 모이미 퍼스널 에이전트 (Moimi Proactive)
 
 > **2026 LangChain Personal Agent Hackathon (AIFactory #9326)** 출품작 · **MIT License**  
-> **🌐 라이브 공개 베타 데모**: https://moimi-personal-agent-production-aeb533aa.up.railway.app ([`/health`](https://moimi-personal-agent-production-aeb533aa.up.railway.app/health))  
+> **🌐 라이브 공개 베타 데모**: https://moimi-personal-agent-production.up.railway.app ([`/health`](https://moimi-personal-agent-production.up.railway.app/health))  
 > *“내가 매번 묻지 않아도 무엇을 해야 하는지 알아차리고, 실제로 도움이 되는 다음 단계까지 준비하되 — 새 정보가 없으면 조용히 있고, 외부 반영은 반드시 승인 후에만 실행한다.”*
 
 ---

@@ -2,7 +2,7 @@
 
 - **작품명**: 모이미 퍼스널 에이전트 (Moimi Proactive)
 - **팀명**: 김정현 (개인)
-- **라이브 웹앱**: https://moimi-personal-agent-production-aeb533aa.up.railway.app
+- **라이브 웹앱**: https://moimi-personal-agent-production.up.railway.app
 - **GitHub 저장소**: https://github.com/novoodi/moimi-personal-agent
 - **핵심 한 줄**: *“단톡방·캘린더·날씨·장소 변화를 스스로 감시하다가, 꼭 필요한 순간에만 검증된 대안과 공지 초안을 준비하고, 잡담·중복·원문 지시에는 조용히 침묵하는 선제형 모임 비서”*
 
