@@ -462,10 +462,22 @@ async def auth_kakao_callback(
         tok_resp = httpx.post(
             "https://kauth.kakao.com/oauth/token",
             data=token_payload,
+            headers={"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"},
             timeout=8.0,
         )
         if tok_resp.status_code != 200:
-            raise HTTPException(status_code=401, detail="카카오 토큰 교환에 실패했습니다.")
+            err_suffix = ""
+            try:
+                err_body = tok_resp.json()
+                code_str = err_body.get("error_code") or err_body.get("error") or ""
+                desc_str = err_body.get("error_description") or ""
+                if code_str or desc_str:
+                    err_suffix = f" ({code_str}: {desc_str})".strip()
+                    if err_suffix:
+                        err_suffix = " " + err_suffix
+            except Exception:
+                pass
+            raise HTTPException(status_code=401, detail=f"카카오 토큰 교환에 실패했습니다.{err_suffix}")
         access_token = tok_resp.json().get("access_token", "")
         info_resp = httpx.get(
             "https://kapi.kakao.com/v2/user/me",
@@ -473,7 +485,16 @@ async def auth_kakao_callback(
             timeout=8.0,
         )
         if info_resp.status_code != 200:
-            raise HTTPException(status_code=401, detail="카카오 사용자 정보 조회에 실패했습니다.")
+            info_suffix = ""
+            try:
+                info_err = info_resp.json()
+                code_str = info_err.get("code") or ""
+                msg_str = info_err.get("msg") or ""
+                if code_str or msg_str:
+                    info_suffix = f" ({code_str}: {msg_str})"
+            except Exception:
+                pass
+            raise HTTPException(status_code=401, detail=f"카카오 사용자 정보 조회에 실패했습니다.{info_suffix}")
         return info_resp.json()
 
     info = await anyio.to_thread.run_sync(_exchange)
