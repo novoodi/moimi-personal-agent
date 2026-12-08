@@ -533,3 +533,66 @@ def test_kakao_oauth_login_and_callback_flow(monkeypatch) -> None:
     assert me_json["user"]["display_name"] == "카카오테스터"
     assert me_json["user"]["auth_provider"] == "kakao"
     assert me_json["user"]["email"] == f"kakao_{kakao_uid}@kakao.local"
+
+
+def test_account_display_name_update_and_clean_room_notices() -> None:
+    import uuid
+
+    owner_client = TestClient(app)
+    friend_client = TestClient(app)
+    suffix = uuid.uuid4().hex[:6]
+
+    assert (
+        owner_client.post(
+            "/api/auth/register",
+            json={"email": f"nick_a_{suffix}@moimi.kr", "password": "pw1234", "display_name": "카카오_3307"},
+        ).status_code
+        == 200
+    )
+    assert (
+        friend_client.post(
+            "/api/auth/register",
+            json={"email": f"nick_b_{suffix}@moimi.kr", "password": "pw1234", "display_name": "민지"},
+        ).status_code
+        == 200
+    )
+
+    # 1) PUT /api/auth/me updates display_name cleanly
+    r_upd = owner_client.put("/api/auth/me", json={"display_name": "정현"})
+    assert r_upd.status_code == 200
+    assert r_upd.json()["user"]["display_name"] == "정현"
+    assert owner_client.get("/api/auth/me").json()["user"]["display_name"] == "정현"
+
+    # 2) Creating room posts clean Moimi welcome notice & preserves owner as participant
+    r_room = owner_client.post(
+        "/api/rooms",
+        json={
+            "room_name": "주말 한강 톡",
+            "participants": [],
+            "meeting_title": "한강 피크닉",
+            "meeting_date": "2026-12-12",
+            "start_time": "14:00",
+            "end_time": "17:00",
+            "location": "여의나루역",
+        },
+    )
+    assert r_room.status_code == 200
+    room = r_room.json()
+    room_key = room["room_key"]
+    try:
+        assert room["participants"] == ["정현"]
+        assert len(room["messages"]) == 1
+        assert room["messages"][0]["sender"] == "모이미"
+        assert room["messages"][0]["is_notice"] is True
+        assert "비공개 모임방이 열렸습니다" in room["messages"][0]["text"]
+
+        # 3) Joining via invite appends join notice
+        r_join = friend_client.post("/api/rooms/join", json={"invite_token": room["invite_token"]})
+        assert r_join.status_code == 200
+        joined = r_join.json()
+        assert joined["participants"] == ["정현", "민지"]
+        assert joined["messages"][-1]["sender"] == "모이미"
+        assert joined["messages"][-1]["is_notice"] is True
+        assert "민지님이 모임방에 참여했습니다." in joined["messages"][-1]["text"]
+    finally:
+        assert owner_client.delete(f"/api/rooms/{room_key}").status_code == 200

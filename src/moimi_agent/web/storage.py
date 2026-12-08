@@ -227,6 +227,26 @@ class AppDatabase:
             auth_provider=provider,
         )
 
+    def update_user_display_name(self, user_id: str, display_name: str) -> dict[str, Any] | None:
+        clean_name = display_name.strip()
+        if not clean_name or len(clean_name) > 30:
+            raise ValueError("닉네임은 1~30자로 입력해 주세요.")
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute(
+                "UPDATE users SET display_name = ? WHERE user_id = ?",
+                (clean_name, user_id),
+            )
+            self._conn.commit()
+            updated = self._conn.execute(
+                "SELECT * FROM users WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            return self._sanitize_user(updated) if updated else None
+
     def create_session(self, user_id: str, days: int = 30) -> str:
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -467,6 +487,25 @@ class AppDatabase:
                     "UPDATE rooms SET participants_json = ?, updated_at = ? WHERE room_key = ?",
                     (json.dumps(participants, ensure_ascii=False), now, room_key),
                 )
+                ord_row = self._conn.execute(
+                    "SELECT COALESCE(MAX(sort_order), -1) AS max_ord FROM messages WHERE room_key = ?",
+                    (room_key,),
+                ).fetchone()
+                next_ord = int(ord_row["max_ord"]) + 1 if ord_row else 0
+                self._conn.execute(
+                    """
+                    INSERT OR REPLACE INTO messages (id, room_key, sender, timestamp, text, is_notice, sort_order)
+                    VALUES (?, ?, ?, ?, ?, 1, ?)
+                    """,
+                    (
+                        f"m_{room_key}_join_{uuid.uuid4().hex[:6]}",
+                        room_key,
+                        "모이미",
+                        now,
+                        f"{dname}님이 모임방에 참여했습니다.",
+                        next_ord,
+                    ),
+                )
             self._conn.commit()
             return self.get_room(room_key)
 
@@ -522,10 +561,17 @@ class AppDatabase:
         clean_name = room_name.strip() or "새 모임방"
         clean_loc = location.strip() or "강남"
         clean_title = meeting_title.strip() or f"{clean_name} 모임"
-        clean_participants = [p.strip() for p in participants if p.strip()] or ["김정현", "친구"]
-        owner_name = (owner_profile or {}).get("display_name") or clean_participants[0]
-        if owner_name not in clean_participants:
+        raw_participants = [p.strip() for p in participants if p.strip()]
+        owner_name = str((owner_profile or {}).get("display_name") or "").strip()
+        if raw_participants:
+            clean_participants = raw_participants
+        elif owner_name:
+            clean_participants = [owner_name]
+        else:
+            clean_participants = ["김정현"]
+        if owner_name and owner_name not in clean_participants:
             clean_participants.insert(0, owner_name)
+        effective_owner_name = owner_name or clean_participants[0]
         room_key = f"custom_{uuid.uuid4().hex[:8]}"
         room_id = f"room_{room_key}"
         invite_token = secrets.token_urlsafe(16)
@@ -533,8 +579,8 @@ class AppDatabase:
 
         place_catalog = self._build_initial_place_catalog(clean_loc, kakao_api_key=kakao_api_key)
         user_profile = {
-            "user_id": owner_user_id or f"user_{owner_name}",
-            "name": owner_name,
+            "user_id": owner_user_id or f"user_{effective_owner_name}",
+            "name": effective_owner_name,
             "goal": f"{clean_name} 일정 충돌 예방 및 맞춤 장소 조율",
             "preferences": list((owner_profile or {}).get("preferences") or ["좋아요: 역세권 실내", "싫어요: 웨이팅 긴 곳"]),
             "max_travel_minutes": int((owner_profile or {}).get("max_travel_minutes") or 30),
@@ -562,7 +608,11 @@ class AppDatabase:
                 "condition": "맑음",
             }
         }
-        welcome_text = f"{meeting_date} {start_time}에 {clean_loc}에서 '{clean_title}' 어때요?"
+        welcome_text = (
+            f"'{clean_name}' 비공개 모임방이 열렸습니다. "
+            f"예정 일정: {meeting_date} {start_time}~{end_time} ({clean_loc}). "
+            "우측 상단 '초대 링크'를 친구에게 공유해 대화를 시작해 보세요!"
+        )
         preset_events = [
             {
                 "event_id": f"ev_{room_key}_rain",
@@ -619,12 +669,12 @@ class AppDatabase:
             self._conn.execute(
                 """
                 INSERT INTO messages (id, room_key, sender, timestamp, text, is_notice, sort_order)
-                VALUES (?, ?, ?, ?, ?, 0, 0)
+                VALUES (?, ?, ?, ?, ?, 1, 0)
                 """,
                 (
                     f"m_{room_key}_init",
                     room_key,
-                    clean_participants[-1] if len(clean_participants) > 1 else owner_name,
+                    "모이미",
                     now,
                     welcome_text,
                 ),

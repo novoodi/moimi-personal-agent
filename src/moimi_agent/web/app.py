@@ -227,6 +227,10 @@ class JoinRoomRequest(BaseModel):
     invite_token: str
 
 
+class UpdateAccountRequest(BaseModel):
+    display_name: str
+
+
 def _resolve_profile_override(
     sc: dict[str, Any],
     profile_variant: Literal["default", "profile_b", "custom"],
@@ -308,6 +312,18 @@ def auth_me(request: Request) -> dict[str, Any]:
             "kakao_enabled": _kakao_oauth_enabled(),
         },
     }
+
+
+@app.put("/api/auth/me")
+def auth_update_me(req: UpdateAccountRequest, request: Request) -> dict[str, Any]:
+    user = _require_auth_user(request)
+    try:
+        updated = _db.update_user_display_name(user["user_id"], req.display_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다.")
+    return {"authenticated": True, "user": updated}
 
 
 @app.post("/api/auth/register")
@@ -732,6 +748,13 @@ async def web_chat_send(req: WebChatSendRequest, request: Request) -> ScenarioRu
     sc["messages"] = merged_messages
 
     clean_text = req.text.strip()
+    effective_sender = (req.sender or "").strip()
+    is_private_room = sc.get("scenario_id", "").startswith("custom_")
+    if user is not None and is_private_room and (not effective_sender or effective_sender == "김정현"):
+        effective_sender = user["display_name"]
+    if not effective_sender:
+        effective_sender = user["display_name"] if user else "김정현"
+
     digest = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:10]
     ts = datetime.now().astimezone().isoformat()
     msg_id = f"m_{uuid.uuid4().hex[:10]}"
@@ -749,7 +772,7 @@ async def web_chat_send(req: WebChatSendRequest, request: Request) -> ScenarioRu
         revision=1,
         entity_key=f"web:{sc['room_id']}:{digest}",
         topic_fingerprint=f"web:{sc['room_id']}:{digest}",
-        sender=req.sender,
+        sender=effective_sender,
         text=clean_text,
         metadata={},
     )
@@ -758,7 +781,7 @@ async def web_chat_send(req: WebChatSendRequest, request: Request) -> ScenarioRu
     _db.append_message(
         req.scenario_id,
         msg_id=msg_id,
-        sender=req.sender,
+        sender=effective_sender,
         timestamp=ts,
         text=clean_text,
         is_notice=False,

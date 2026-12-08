@@ -204,6 +204,17 @@ export async function fetchAuthMe(): Promise<AuthState> {
   return parseJson<AuthState>(resp);
 }
 
+export async function updateAccountProfile(params: {
+  display_name: string;
+}): Promise<{authenticated: boolean; user: AuthUser}> {
+  const resp = await fetch('/api/auth/me', {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(params),
+  });
+  return parseJson<{authenticated: boolean; user: AuthUser}>(resp);
+}
+
 export async function registerAccount(params: {
   email: string;
   password: string;

@@ -8,35 +8,36 @@ import type {CreateRoomParams} from '../api';
 interface CreateRoomDialogProps {
   isOpen: boolean;
   isSubmitting: boolean;
+  defaultOwnerName?: string;
   onOpenChange: (open: boolean) => void;
   onCreate: (params: CreateRoomParams) => Promise<void>;
+}
+
+function getTodayDateString(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function CreateRoomDialog({
   isOpen,
   isSubmitting,
+  defaultOwnerName,
   onOpenChange,
   onCreate,
 }: CreateRoomDialogProps) {
   const [roomName, setRoomName] = useState('');
-  const [participantsText, setParticipantsText] = useState('김정현, 이승현');
   const [meetingTitle, setMeetingTitle] = useState('');
-  const [meetingDate, setMeetingDate] = useState('2026-12-12');
+  const [meetingDate, setMeetingDate] = useState(getTodayDateString);
   const [startTime, setStartTime] = useState('18:00');
   const [endTime, setEndTime] = useState('20:00');
   const [location, setLocation] = useState('강남역');
 
   const handleSubmit = async () => {
     const cleanRoomName = roomName.trim() || '새 모임방';
-    const participants = participantsText
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean);
     await onCreate({
       room_name: cleanRoomName,
-      participants: participants.length > 0 ? participants : ['김정현', '친구'],
+      participants: defaultOwnerName?.trim() ? [defaultOwnerName.trim()] : [],
       meeting_title: meetingTitle.trim() || `${cleanRoomName} 모임`,
-      meeting_date: meetingDate.trim() || '2026-12-12',
+      meeting_date: meetingDate.trim() || getTodayDateString(),
       start_time: startTime.trim() || '18:00',
       end_time: endTime.trim() || '20:00',
       location: location.trim() || '강남역',
@@ -55,7 +56,7 @@ export function CreateRoomDialog({
       <VStack gap={4}>
         <DialogHeader
           title="새 모임방 만들기"
-          subtitle="약속 일정과 참여자를 입력하면 모이미가 자동 관리합니다."
+          subtitle="비공개 모임방을 만들고 초대 링크를 친구에게 보내면 바로 함께 대화할 수 있어요."
           onOpenChange={onOpenChange}
         />
 
@@ -68,17 +69,10 @@ export function CreateRoomDialog({
             onChange={setRoomName}
           />
           <TextInput
-            label="참여자 (쉼표 구분, 첫 번째가 본인)"
-            width="100%"
-            value={participantsText}
-            placeholder="예: 김정현, 박서준, 이서연"
-            onChange={setParticipantsText}
-          />
-          <TextInput
-            label="약속 제목"
+            label="약속 제목 (선택)"
             width="100%"
             value={meetingTitle}
-            placeholder="예: 성수 브런치 모임"
+            placeholder="비워두면 모임방 이름 사용"
             onChange={setMeetingTitle}
           />
           <HStack gap={2} width="100%">
@@ -95,6 +89,7 @@ export function CreateRoomDialog({
                 label="장소 / 지역"
                 width="100%"
                 value={location}
+                placeholder="예: 성수역"
                 onChange={setLocation}
               />
             </StackItem>
