@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import anyio
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -21,6 +21,7 @@ from moimi_agent.config import PROJECT_ROOT, load_settings
 from moimi_agent.gates.ledger import LedgerStore
 from moimi_agent.gates.schemas import AgentEventInput, ScenarioRunResult, UserProfile
 from moimi_agent.harness.weather_client import OpenMeteoWeatherClient
+from moimi_agent.web.beta_guard import PublicBetaGuard
 from moimi_agent.web.mobile_bridge import MobileBridgeService, MobileObserveRequest
 from moimi_agent.web.storage import AppDatabase
 from moimi_agent.web.ws_hub import RoomConnectionManager
@@ -73,6 +74,17 @@ _db = AppDatabase(_db_path)
 _db.seed_presets(SCENARIOS_DIR, _ROOM_METADATA)
 _shared_ledger = LedgerStore(_db_path)
 _ws_hub = RoomConnectionManager()
+_beta_guard = PublicBetaGuard(
+    daily_llm_cap=_settings.public_beta_daily_llm_cap,
+    ip_rpm=_settings.public_beta_ip_rpm,
+)
+
+
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 _run_to_room: dict[str, str] = {}
 _run_to_variant: dict[str, str] = {}
@@ -188,12 +200,13 @@ def index() -> FileResponse:
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
+def health_check() -> dict[str, Any]:
     return {
         "status": "ok",
         "version": "0.2.0",
         "llm_mode": _settings.resolved_llm_mode(),
         "data_source_mode": _settings.data_source_mode,
+        "beta_guard": _beta_guard.stats(),
     }
 
 
@@ -269,8 +282,10 @@ async def delete_room_fixed_schedule(room_key: str, event_id: str) -> dict[str, 
 @app.post("/api/rooms/{room_key}/live-check")
 async def live_weather_check(
     room_key: str,
+    request: Request,
     req: LiveCheckRequest | None = Body(default=None),
 ) -> dict[str, Any]:
+    _beta_guard.check_ip_rate_limit(_client_ip(request))
     sc = _get_scenario_or_404(room_key)
     cal = sc.get("calendar_events", [])
     target_date = str(cal[0].get("date")) if cal else datetime.now().strftime("%Y-%m-%d")
@@ -325,7 +340,8 @@ async def live_weather_check(
 
     sc["events"] = [ev.model_dump()]
     ws = ScenarioWorkspace.from_scenario_dict(sc)
-    mode_override = req.llm_mode if req else None
+    requested_mode = req.llm_mode if req else None
+    mode_override = _beta_guard.apply_daily_cap(requested_mode, _settings.resolved_llm_mode())
     result = await anyio.to_thread.run_sync(
         lambda: _orchestrator.run_workspace(
             ws,
@@ -334,6 +350,7 @@ async def live_weather_check(
             close_ledger_on_finish=False,
         )
     )
+    _beta_guard.record_usage(result.llm_mode_used, result.llm_call_count)
     _db.save_run_result(room_key, result)
     _run_to_room[result.run_id] = room_key
     _run_to_variant[result.run_id] = "default"
@@ -342,7 +359,8 @@ async def live_weather_check(
 
 
 @app.post("/api/run", response_model=ScenarioRunResult)
-async def run_scenario(req: RunRequest) -> ScenarioRunResult:
+async def run_scenario(req: RunRequest, request: Request) -> ScenarioRunResult:
+    _beta_guard.check_ip_rate_limit(_client_ip(request))
     sc = _get_scenario_or_404(req.scenario_id)
     if req.custom_event_text and sc.get("events"):
         sc["events"][-1]["text"] = req.custom_event_text
@@ -355,13 +373,15 @@ async def run_scenario(req: RunRequest) -> ScenarioRunResult:
         custom_transport_mode=req.custom_transport_mode,
     )
 
+    mode_override = _beta_guard.apply_daily_cap(req.llm_mode, _settings.resolved_llm_mode())
     result = await anyio.to_thread.run_sync(
         lambda: _orchestrator.run_scenario(
             sc,
-            llm_mode_override=req.llm_mode,
+            llm_mode_override=mode_override,
             profile_override=profile_override,
         )
     )
+    _beta_guard.record_usage(result.llm_mode_used, result.llm_call_count)
     _db.save_run_result(req.scenario_id, result)
     _run_to_room[result.run_id] = req.scenario_id
     _run_to_variant[result.run_id] = req.profile_variant
@@ -370,7 +390,8 @@ async def run_scenario(req: RunRequest) -> ScenarioRunResult:
 
 
 @app.post("/api/chat/send", response_model=ScenarioRunResult)
-async def web_chat_send(req: WebChatSendRequest) -> ScenarioRunResult:
+async def web_chat_send(req: WebChatSendRequest, request: Request) -> ScenarioRunResult:
+    _beta_guard.check_ip_rate_limit(_client_ip(request))
     sc = _get_scenario_or_404(req.scenario_id)
     existing_ids = {str(m.get("id", "")) for m in sc.get("messages", [])}
     merged_messages = list(sc.get("messages", []))
@@ -422,14 +443,16 @@ async def web_chat_send(req: WebChatSendRequest) -> ScenarioRunResult:
         custom_transport_mode=req.custom_transport_mode,
     )
     ws = ScenarioWorkspace.from_scenario_dict(sc, profile_override=profile_override)
+    mode_override = _beta_guard.apply_daily_cap(req.llm_mode, _settings.resolved_llm_mode())
     result = await anyio.to_thread.run_sync(
         lambda: _orchestrator.run_workspace(
             ws,
             ledger=_shared_ledger,
-            llm_mode_override=req.llm_mode,
+            llm_mode_override=mode_override,
             close_ledger_on_finish=False,
         )
     )
+    _beta_guard.record_usage(result.llm_mode_used, result.llm_call_count)
     _db.save_run_result(req.scenario_id, result)
     _run_to_room[result.run_id] = req.scenario_id
     _run_to_variant[result.run_id] = req.profile_variant
@@ -503,11 +526,16 @@ async def submit_hitl(req: HitlDecisionRequest) -> ScenarioRunResult:
 
 
 @app.post("/api/ab-test")
-def run_ab_test(req: AbTestRequest | None = Body(default=None)) -> dict[str, Any]:
+def run_ab_test(request: Request, req: AbTestRequest | None = Body(default=None)) -> dict[str, Any]:
+    _beta_guard.check_ip_rate_limit(_client_ip(request))
     sc = _get_scenario_or_404("s06_personalization_ab_diff")
-    mode = req.llm_mode if req else None
+    requested_mode = req.llm_mode if req else None
+    mode = _beta_guard.apply_daily_cap(requested_mode, _settings.resolved_llm_mode())
     res_a = _orchestrator.run_scenario(sc, llm_mode_override=mode)
-    res_b = _orchestrator.run_scenario(sc, llm_mode_override=mode, profile_override=UserProfile(**sc["profile_b"]))
+    _beta_guard.record_usage(res_a.llm_mode_used, res_a.llm_call_count)
+    mode_b = _beta_guard.apply_daily_cap(requested_mode, _settings.resolved_llm_mode())
+    res_b = _orchestrator.run_scenario(sc, llm_mode_override=mode_b, profile_override=UserProfile(**sc["profile_b"]))
+    _beta_guard.record_usage(res_b.llm_mode_used, res_b.llm_call_count)
     return {"profile_a": res_a.model_dump(), "profile_b": res_b.model_dump()}
 
 

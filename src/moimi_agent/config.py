@@ -44,6 +44,8 @@ class Settings:
     max_verification_retries: int = 3
     max_input_chars: int = 12000
     max_llm_calls_per_event: int = 12
+    public_beta_daily_llm_cap: int = 0
+    public_beta_ip_rpm: int = 0
 
     @property
     def has_valid_gemini_key(self) -> bool:
@@ -114,6 +116,15 @@ def load_settings(env_path: Path | None = None) -> Settings:
     ls_tracing = os.getenv("LANGSMITH_TRACING", "false").strip().lower() in ("1", "true", "yes")
     gemini_key = (os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")).strip()
 
+    def _parse_int(name: str, default: int = 0) -> int:
+        raw = os.getenv(name, "").strip()
+        if not raw:
+            return default
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            return default
+
     return Settings(
         llm_mode=llm_mode,
         gemini_api_key=gemini_key,
@@ -127,4 +138,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         langsmith_tracing=ls_tracing,
         langsmith_api_key=os.getenv("LANGSMITH_API_KEY", "").strip(),
         langsmith_project=os.getenv("LANGSMITH_PROJECT", "moimi-personal-agent-2026").strip(),
+        public_beta_daily_llm_cap=_parse_int("PUBLIC_BETA_DAILY_LLM_CAP", 0),
+        public_beta_ip_rpm=_parse_int("PUBLIC_BETA_IP_RPM", 0),
     )

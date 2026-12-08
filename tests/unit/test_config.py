@@ -59,3 +59,22 @@ def test_resolved_models_matches_provider_and_overrides() -> None:
         "moimi-scripted-router",
         "moimi-scripted-deep-agent",
     )
+
+
+def test_public_beta_guard_daily_cap_and_ip_rate_limit() -> None:
+    import pytest
+    from fastapi import HTTPException
+
+    from moimi_agent.web.beta_guard import PublicBetaGuard
+
+    guard = PublicBetaGuard(daily_llm_cap=3, ip_rpm=2)
+    guard.check_ip_rate_limit("1.2.3.4")
+    guard.check_ip_rate_limit("1.2.3.4")
+    with pytest.raises(HTTPException) as exc:
+        guard.check_ip_rate_limit("1.2.3.4")
+    assert exc.value.status_code == 429
+
+    assert guard.apply_daily_cap(None, "gemini") is None
+    guard.record_usage("gemini", 3)
+    assert guard.apply_daily_cap(None, "gemini") == "scripted"
+    assert guard.stats()["daily_llm_used"] == 3

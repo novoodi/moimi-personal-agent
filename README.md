@@ -57,7 +57,7 @@
 
 ### 환경 설치 (`uv` + Python 3.12+)
 ```bash
-git clone <REPO_URL> moimi-personal-agent
+git clone https://github.com/novoodi/moimi-personal-agent.git
 cd moimi-personal-agent
 uv sync --extra dev
 cp .env.example .env
@@ -73,7 +73,7 @@ cp .env.example .env
 | `OPENAI_API_KEY` | `openai:gpt-4o-mini` / `openai:gpt-4o` *(선택: `uv sync --extra openai`)* |
 | **키 없음 (또는 `--llm scripted`)** | 내장 `ScriptedDeepAgentChatModel` — `create_deep_agent`·6개 도구·HITL 인터럽트 오프라인 재현 |
 
-### 1) 단위 & E2E 통합 테스트 실행 (24건)
+### 1) 단위 & E2E 통합 테스트 실행 (25건)
 ```bash
 uv run pytest -v
 ```
@@ -96,6 +96,12 @@ uv run moimi-agent serve --port 8001
 docker build -t moimi-personal-agent .
 docker run -p 8001:8001 -e GEMINI_API_KEY=... moimi-personal-agent
 ```
+
+### 4) Railway 공개 베타 배포 (`*.up.railway.app` 기본 도메인)
+1. [Railway](https://railway.app)에서 **New Project → Deploy from GitHub repo** → `novoodi/moimi-personal-agent` 선택 (`railway.toml` + `Dockerfile` 자동 인식)
+2. **Volume 추가**: Mount Path `/app/data` 연결 (SQLite 영속 유지)
+3. **Variables 추가**: `GEMINI_API_KEY` (선택: `KAKAO_REST_API_KEY`, `LANGSMITH_API_KEY`) 입력 — 일일 LLM 상한(`200회/일`) 및 IP 분당 제한(`15회/분`)이 기본 적용됩니다.
+4. **Settings → Networking → Generate Domain** 클릭 시 `*.up.railway.app` 공개 베타 URL 즉시 발급
 
 ### 4) Android 모이미 앱(`morimi-android`) 연동 실행
 - **에뮬레이터(`Galaxy_S25_Ultra`)**: 앱이 `http://10.0.2.2:8001`로 자동 연결됩니다.
