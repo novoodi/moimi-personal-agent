@@ -1,6 +1,6 @@
 # 모이미 퍼스널 에이전트 (Moimi Proactive)
 
-> **2026 LangChain Personal Agent Hackathon (AIFactory #9326)** 출품작  
+> **2026 LangChain Personal Agent Hackathon (AIFactory #9326)** 출품작 · **MIT License**  
 > *“내가 매번 묻지 않아도 무엇을 해야 하는지 알아차리고, 실제로 도움이 되는 다음 단계까지 준비하되 — 새 정보가 없으면 조용히 있고, 외부 반영은 반드시 승인 후에만 실행한다.”*
 
 ---
@@ -20,12 +20,16 @@
    · Gate 1~2: 리비전 장부 + 잡담/기해결 LLM 0회 침묵
    · Gate 3~4: 2단 라우터 → create_deep_agent (읽기 전용 도구 6종)
    · Gate 5~6: Guardrail/Reflection/Evidence 검증 + HITL interrupt_on + LangSmith
+          │
+          ▼
+🖥️ Astryx 웹 콘솔 (http://127.0.0.1:8001, web-ui/ → src/moimi_agent/web/static)
+   · 6종 시나리오 재생, 단톡방 스트림 + ChatToolCalls + 3탭 인스펙터(결과물·HITL / 6단 관문 / A/B 비교)
 ```
 
 ### 핵심 특징 (심사 기준 100점 대응)
 - **실제 유용성 (30점)**: 단톡방 일정 충돌·3일 내 악천후·예약 장소 폐업 감지 시 **① Before/After Diff 일정표 + ② 3-상태 검증 대안 장소 카드 + ③ 복사 가능한 단톡방 공지 초안** 3종 세트를 준비합니다.
 - **판단 정확성 (25점)**: 리비전 장부(`LedgerStore`) + 원본 재확인(`recheck_origin`) + 사전 차단(`PreFilter`)으로 **초기 백필·잡담·중복·기해결 사안은 LLM 호출 0회로 침묵(`SILENT`)**합니다.
-- **작업 완수 (20점)**: `create_deep_agent` + 읽기 전용 도구 6종 + 서버 3중 검증 루프(`EvidenceChecker` · `Guardrail` · `Reflection`)를 거치며, `scripted`/`gemini` 듀얼 모드로 심사위원 환경에서 100% 재현됩니다.
+- **작업 완수 (20점)**: `create_deep_agent` + 읽기 전용 도구 6종 + 서버 3중 검증 루프(`EvidenceChecker` · `Guardrail` · `Reflection`)를 거치며, `gemini` / `anthropic` / `openai` / 오프라인 `scripted` 모드로 심사위원 환경에서 100% 재현됩니다.
 - **개인화 (15점)**: 사용자 선호(`좋아요:`/`싫어요:`), 이동수단(`transit`/`car`), 최대 이동시간, 고정 일정, 과거 모임 후기를 바꾸면 동일 이벤트에서 다른 시간·장소 대안이 도출됩니다.
 - **통제 · 추적 (10점)**: `interrupt_on` + `InMemorySaver` 기반 **승인(`approve`) · 수정(`edit`) · 거절(`reject`)** HITL 통제를 강제하며, 거절 사유는 `UserProfile.preferences`에 자동 학습됩니다.
 
@@ -45,7 +49,9 @@
 
 ---
 
-## 3. 빠른 재현 가이드 (3분 실행)
+## 3. 심사위원 빠른 재현 가이드 (1분 실행)
+
+> **API 키 안전 안내**: 본 저장소에는 개인 API 키(`.env`, `local.properties`, `google-services.json`)가 전혀 포함되어 있지 않습니다. 심사 시 운영진/심사위원 보유 키 1종을 `.env`에 넣거나, 키 없이 오프라인 `scripted` 모드로 즉시 재현할 수 있습니다.
 
 ### 환경 설치 (`uv` + Python 3.12+)
 ```bash
@@ -54,9 +60,18 @@ cd moimi-personal-agent
 uv sync --extra dev
 cp .env.example .env
 ```
-- `.env`에 `GEMINI_API_KEY`를 설정하면 `LLM_MODE=auto`가 자동으로 실시간 Gemini를 사용하며, 키가 없거나 `--llm scripted`를 주면 내장 `ScriptedDeepAgentChatModel`이 `create_deep_agent`·6개 도구·HITL 인터럽트 전체를 오프라인으로 동일하게 재현합니다.
 
-### 1) 단위 & E2E 통합 테스트 실행 (13건)
+### LLM 키 설정 (`LLM_MODE=auto` 자동 감지)
+`.env`에 아래 **셋 중 아무 키나 1개**를 넣으면 해당 프로바이더의 경량 라우터 + 상위 Deep Agent 모델이 자동 선택됩니다. (`429`/`503`/`504`/타임아웃 시 동일 프로바이더 하위 모델 → 오프라인 `scripted` 순으로 자동 페일오버)
+
+| 넣는 키 | 자동 선택 모델 (`LOW_END` / `HIGH_END`) |
+|---|---|
+| `GEMINI_API_KEY` (또는 `GOOGLE_API_KEY`) | `google_genai:gemini-3.5-flash-lite` / `google_genai:gemini-3.5-flash` |
+| `ANTHROPIC_API_KEY` | `anthropic:claude-3-5-haiku-latest` / `anthropic:claude-3-5-sonnet-latest` |
+| `OPENAI_API_KEY` | `openai:gpt-4o-mini` / `openai:gpt-4o` *(선택: `uv pip install langchain-openai`)* |
+| **키 없음 (또는 `--llm scripted`)** | 내장 `ScriptedDeepAgentChatModel` — `create_deep_agent`·6개 도구·HITL 인터럽트 오프라인 재현 |
+
+### 1) 단위 & E2E 통합 테스트 실행 (15건)
 ```bash
 uv run pytest -v
 ```
@@ -67,12 +82,12 @@ uv run moimi-agent run-all
 ```
 - 실행 결과: [`runs/golden_execution_report.md`](runs/golden_execution_report.md) 및 `runs/golden/*.json` 생성
 
-### 3) 개인화 A/B 비교 및 웹 콘솔 실행
+### 3) 개인화 A/B 비교 및 Astryx 웹 콘솔 실행
 ```bash
 # 개인화 A/B 비교 (s06: 대중교통 vs 자차+주차후기)
 uv run moimi-agent ab-test
 
-# 1페이지 로컬 데모 웹 콘솔 + Android 앱 백엔드 서버 동시 제공 (http://127.0.0.1:8001)
+# Astryx 디자인 시스템 3단 웹 콘솔 + Android 백엔드 서버 (http://127.0.0.1:8001)
 uv run moimi-agent serve --port 8001
 ```
 
@@ -83,8 +98,9 @@ uv run moimi-agent serve --port 8001
 
 ---
 
-## 4. 제출물 문서 안내
-- [`docs/PROPOSAL_10P_DRAFT.md`](docs/PROPOSAL_10P_DRAFT.md) — 제출용 설명서 초안 (문제 정의 · 사용 전후 · 6개 시나리오 실행 결과)
+## 4. 제출물 문서 안내 (MIT License)
+- [`LICENSE`](LICENSE) — MIT 오픈소스 라이선스
+- [`docs/PROPOSAL_10P_DRAFT.md`](docs/PROPOSAL_10P_DRAFT.md) — 제출용 10쪽 설명서 블루프린트 (Page 1~10)
 - [`docs/DEMO_VIDEO_SCRIPT.md`](docs/DEMO_VIDEO_SCRIPT.md) — 3분 시연 영상 대본
 - [`docs/ARCHITECTURE_AND_SCOPE.md`](docs/ARCHITECTURE_AND_SCOPE.md) — Deep Agents 담당 단계 · 기존 모이미 자산 vs 신규 구현 범위 · 알려진 한계
-- [`runs/golden_execution_report.md`](runs/golden_execution_report.md) — 핵심 실행 기록 6건+(행동·침묵·승인거절·개인화 A/B)
+- [`runs/golden_execution_report.md`](runs/golden_execution_report.md) — 핵심 실행 기록 6종(7건: 행동·침묵·승인거절·개인화 A/B)

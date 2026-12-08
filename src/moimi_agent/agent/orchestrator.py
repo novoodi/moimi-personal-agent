@@ -138,8 +138,8 @@ class MoimiProactiveOrchestrator:
 
         all_gates: list[GateTrace] = []
         llm_call_count = 0
-        router_model = self.settings.low_end_model
-        deep_model_name = self.settings.high_end_model if llm_mode == "gemini" else "moimi-scripted-deep-agent"
+        router_model, high_model = self.settings.resolved_models(llm_mode)
+        deep_model_name = high_model if llm_mode != "scripted" else "moimi-scripted-deep-agent"
 
         # Process events sequentially through Gate 1 -> Gate 2 -> Gate 3
         escalate_event = None
@@ -225,13 +225,14 @@ class MoimiProactiveOrchestrator:
             if not use_scripted:
                 from langchain.chat_models import init_chat_model
 
-                is_high_end = model_name_or_scripted == self.settings.high_end_model
+                is_high_end = model_name_or_scripted == high_model
                 model_kwargs: dict[str, Any] = {
                     "max_retries": 0 if is_high_end else 1,
                     "timeout": 20 if is_high_end else 30,
                 }
-                if self.settings.gemini_api_key:
-                    model_kwargs["api_key"] = self.settings.gemini_api_key
+                api_key = self.settings.active_api_key(llm_mode)
+                if api_key:
+                    model_kwargs["api_key"] = api_key
                 model_obj = init_chat_model(model_name_or_scripted, **model_kwargs)
             else:
                 model_obj = ScriptedDeepAgentChatModel(workspace=ws)
@@ -249,11 +250,11 @@ class MoimiProactiveOrchestrator:
                 name="moimi_proactive_agent",
             )
 
-        if llm_mode == "gemini":
+        if llm_mode != "scripted":
             active_model = (
-                self.settings.low_end_model
-                if self.settings.high_end_model in self._quota_exhausted_models
-                else self.settings.high_end_model
+                router_model
+                if high_model in self._quota_exhausted_models
+                else high_model
             )
             deep_model_name = active_model
             deep_agent = _build_agent_for_model(active_model, use_scripted=False)
@@ -276,13 +277,13 @@ class MoimiProactiveOrchestrator:
             try:
                 return deep_agent.invoke(payload, cfg)
             except Exception as exc:
-                if llm_mode != "gemini" or not self._is_failover_error(exc):
+                if llm_mode == "scripted" or not self._is_failover_error(exc):
                     raise
                 self._quota_exhausted_models.add(active_model)
                 ws.tool_calls.clear()
-                # First fallback: switch high_end -> low_end Gemini
-                if active_model != self.settings.low_end_model and self.settings.low_end_model not in self._quota_exhausted_models:
-                    active_model = self.settings.low_end_model
+                # First fallback: switch high_end -> low_end model for the active provider
+                if active_model != router_model and router_model not in self._quota_exhausted_models:
+                    active_model = router_model
                     deep_model_name = f"{active_model} (failover)"
                     checkpointer = InMemorySaver()
                     store = InMemoryStore()
@@ -327,7 +328,7 @@ class MoimiProactiveOrchestrator:
                 thread_config,
             )
 
-        if llm_mode == "gemini":
+        if llm_mode != "scripted":
             llm_call_count += sum(1 for m in state.get("messages", []) if isinstance(m, AIMessage))
         else:
             llm_call_count += 2  # read phase + synthesis phase
@@ -467,7 +468,7 @@ class MoimiProactiveOrchestrator:
                 for _ in pending_actions
             ]
             state = _invoke_with_fallback(Command(resume={"decisions": reject_decisions}), thread_config)
-            if llm_mode == "gemini":
+            if llm_mode != "scripted":
                 llm_call_count = sum(1 for m in state.get("messages", []) if isinstance(m, AIMessage)) + 1
             else:
                 llm_call_count += 1

@@ -73,9 +73,10 @@ class TwoTierRouter:
         scrubbed_text: str,
         injection_detected: bool,
         settings: Settings,
-        llm_mode: Literal["gemini", "scripted"],
+        llm_mode: Literal["gemini", "anthropic", "openai", "scripted"],
     ) -> RouterResult:
         stitched = ContextStitcher.stitch_72h(workspace, event, settings.max_input_chars)
+        low_model, _ = settings.resolved_models(llm_mode)
 
         # Prompt injection safety check: if an untrusted message ONLY tries to hijack control
         # without a real meeting/schedule change, block silently before calling Deep Agent.
@@ -85,18 +86,19 @@ class TwoTierRouter:
                 gate_name="72시간 이어보기 · 2단 LLM 라우터",
                 status="SILENT",
                 reason="SILENT_INJECTION_BLOCKED: 원문 속 비신뢰 지시문(Prompt Injection)만 포함되어 개입을 차단합니다.",
-                llm_called=True if llm_mode == "gemini" else False,
+                llm_called=llm_mode != "scripted",
                 details={"injection_detected": True, "route": "SILENT"},
             )
-            return RouterResult(trace=trace, route="SILENT", stitched_context=stitched, model_used=settings.low_end_model)
+            return RouterResult(trace=trace, route="SILENT", stitched_context=stitched, model_used=low_model)
 
-        if llm_mode == "gemini":
+        if llm_mode != "scripted":
             from langchain.chat_models import init_chat_model
 
             model_kwargs: dict[str, object] = {"max_retries": 1, "timeout": 15}
-            if settings.gemini_api_key:
-                model_kwargs["api_key"] = settings.gemini_api_key
-            low_llm = init_chat_model(settings.low_end_model, **model_kwargs)
+            api_key = settings.active_api_key(llm_mode)
+            if api_key:
+                model_kwargs["api_key"] = api_key
+            low_llm = init_chat_model(low_model, **model_kwargs)
             structured = low_llm.with_structured_output(RouterDecisionSchema)
             sys_prompt = (
                 "당신은 퍼스널 에이전트의 1차 라우터입니다. "
@@ -130,7 +132,7 @@ class TwoTierRouter:
                     route_val = "SILENT"
                     reason_val = "개입이 필요한 일정·환경 변화 없음 (router failover) → 침묵"
         else:
-            # Deterministic scripted router mirroring low-end Gemini routing rules
+            # Deterministic scripted router mirroring low-end LLM routing rules
             has_trigger = (
                 event.source in ("weather", "place")
                 or any(k in scrubbed_text for k in cls._TRIGGER_KEYWORDS)
@@ -149,11 +151,11 @@ class TwoTierRouter:
             status="ESCALATE" if route_val == "ESCALATE_DEEP_AGENT" else ("PASS" if route_val == "DIGEST" else "SILENT"),
             reason=reason_val,
             llm_called=True,
-            details={"route": route_val, "router_model": settings.low_end_model},
+            details={"route": route_val, "router_model": low_model},
         )
         return RouterResult(
             trace=trace,
             route=route_val,
             stitched_context=stitched,
-            model_used=settings.low_end_model,
+            model_used=low_model,
         )

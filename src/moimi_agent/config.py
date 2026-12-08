@@ -13,10 +13,26 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENV_PATH = PROJECT_ROOT / ".env"
 
 
+_PROVIDER_DEFAULT_MODELS: dict[str, tuple[str, str]] = {
+    "gemini": ("google_genai:gemini-3.5-flash-lite", "google_genai:gemini-3.5-flash"),
+    "anthropic": ("anthropic:claude-3-5-haiku-latest", "anthropic:claude-3-5-sonnet-latest"),
+    "openai": ("openai:gpt-4o-mini", "openai:gpt-4o"),
+    "scripted": ("moimi-scripted-router", "moimi-scripted-deep-agent"),
+}
+
+_PROVIDER_PREFIXES: dict[str, tuple[str, ...]] = {
+    "gemini": ("google_genai:", "gemini"),
+    "anthropic": ("anthropic:", "claude"),
+    "openai": ("openai:", "gpt-", "o1", "o3", "o4"),
+}
+
+
 @dataclass(frozen=True)
 class Settings:
-    llm_mode: Literal["auto", "gemini", "scripted"] = "auto"
+    llm_mode: Literal["auto", "gemini", "anthropic", "openai", "scripted"] = "auto"
     gemini_api_key: str = ""
+    anthropic_api_key: str = ""
+    openai_api_key: str = ""
     low_end_model: str = "google_genai:gemini-3.5-flash-lite"
     high_end_model: str = "google_genai:gemini-3.5-flash"
     data_source_mode: Literal["fixture", "live"] = "fixture"
@@ -34,13 +50,50 @@ class Settings:
         key = self.gemini_api_key.strip()
         return key.startswith(("AIza", "AQ.")) and len(key) >= 30
 
-    def resolved_llm_mode(self, override: str | None = None) -> Literal["gemini", "scripted"]:
+    @property
+    def has_valid_anthropic_key(self) -> bool:
+        key = self.anthropic_api_key.strip()
+        return key.startswith("sk-ant-") and len(key) >= 20
+
+    @property
+    def has_valid_openai_key(self) -> bool:
+        key = self.openai_api_key.strip()
+        return key.startswith("sk-") and not key.startswith("sk-ant-") and len(key) >= 20
+
+    def resolved_llm_mode(
+        self, override: str | None = None
+    ) -> Literal["gemini", "anthropic", "openai", "scripted"]:
         mode = (override or self.llm_mode).strip().lower()
-        if mode == "gemini":
+        if mode in ("gemini", "anthropic", "openai", "scripted"):
+            return mode  # type: ignore[return-value]
+        if self.has_valid_gemini_key:
             return "gemini"
+        if self.has_valid_anthropic_key:
+            return "anthropic"
+        if self.has_valid_openai_key:
+            return "openai"
+        return "scripted"
+
+    def active_api_key(self, mode: str) -> str:
+        if mode == "gemini":
+            return self.gemini_api_key.strip()
+        if mode == "anthropic":
+            return self.anthropic_api_key.strip()
+        if mode == "openai":
+            return self.openai_api_key.strip()
+        return ""
+
+    def resolved_models(self, mode: str) -> tuple[str, str]:
+        """Return (low_end_model, high_end_model) matching the resolved provider."""
+        default_low, default_high = _PROVIDER_DEFAULT_MODELS.get(
+            mode, _PROVIDER_DEFAULT_MODELS["scripted"]
+        )
         if mode == "scripted":
-            return "scripted"
-        return "gemini" if self.has_valid_gemini_key else "scripted"
+            return default_low, default_high
+        prefixes = _PROVIDER_PREFIXES.get(mode, ())
+        low = self.low_end_model if self.low_end_model.lower().startswith(prefixes) else default_low
+        high = self.high_end_model if self.high_end_model.lower().startswith(prefixes) else default_high
+        return low, high
 
 
 def load_settings(env_path: Path | None = None) -> Settings:
@@ -49,18 +102,23 @@ def load_settings(env_path: Path | None = None) -> Settings:
         load_dotenv(dotenv_path=target, override=False)
 
     llm_raw = os.getenv("LLM_MODE", "auto").strip().lower()
-    llm_mode: Literal["auto", "gemini", "scripted"] = (
-        llm_raw if llm_raw in ("auto", "gemini", "scripted") else "auto"
+    llm_mode: Literal["auto", "gemini", "anthropic", "openai", "scripted"] = (
+        llm_raw  # type: ignore[assignment]
+        if llm_raw in ("auto", "gemini", "anthropic", "openai", "scripted")
+        else "auto"
     )
     ds_raw = os.getenv("DATA_SOURCE_MODE", "fixture").strip().lower()
     data_source_mode: Literal["fixture", "live"] = (
         ds_raw if ds_raw in ("fixture", "live") else "fixture"
     )
     ls_tracing = os.getenv("LANGSMITH_TRACING", "false").strip().lower() in ("1", "true", "yes")
+    gemini_key = (os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")).strip()
 
     return Settings(
         llm_mode=llm_mode,
-        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_api_key=gemini_key,
+        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
+        openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
         low_end_model=os.getenv("LOW_END_MODEL", "google_genai:gemini-3.5-flash-lite").strip(),
         high_end_model=os.getenv("HIGH_END_MODEL", "google_genai:gemini-3.5-flash").strip(),
         data_source_mode=data_source_mode,

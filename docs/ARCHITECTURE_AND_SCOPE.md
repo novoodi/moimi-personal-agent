@@ -18,6 +18,8 @@
 4. **승인 게이트 제어 (`HumanInTheLoopMiddleware`)**
    - `interrupt_on={"commit_calendar_change": True, "finalize_group_notice": True}` 설정으로 외부 영향 도구 실행 직전 LangGraph 체크포인터에서 정지
    - 사용자의 `approve` / `edit` / `reject` 결정에 따라 반영하거나 취소 후 선호 프로필 학습
+5. **멀티 프로바이더 지원 및 429/503/504 페일오버**
+   - 심사위원이 `.env`에 제공한 API 키(`GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`)를 자동 감지해 `init_chat_model`을 바인딩하며, 요청 타임아웃(`15s~30s`) 및 `429`/`503`/`504` 발생 시 동일 프로바이더 하위 모델 → 오프라인 `scripted`로 자동 페일오버합니다.
 
 ---
 
@@ -34,16 +36,17 @@
 | **신규 구현** | `src/moimi_agent/gates/ledger.py` | SQLite 리비전 장부 — 백필(`SILENT_BACKFILL`), 해시 불변(`SILENT_UNCHANGED`), 타 채널 중복(`SILENT_DUPLICATE_FACT`) 차단 |
 | **신규 구현** | `src/moimi_agent/gates/prefilter.py` | 원본 재확인(`SILENT_RESOLVED`) 및 잡담·단순 공유 차단(`SILENT_PREFILTER`, LLM 0회) |
 | **신규 구현** | `src/moimi_agent/harness/evidence_checker.py` | LLM이 생성한 `Citation`이 실제 원문·도구 결과에 존재하는지 검증, 근거 부족 시 `SILENT_UNGROUNDED` 전환 |
-| **신규 구현** | `src/moimi_agent/agent/router.py` | 72시간 대화+알림 이어보기(`ContextStitcher`) 및 2단 LLM 라우터 |
-| **신규 구현** | `src/moimi_agent/agent/orchestrator.py` & `tools.py` | `create_deep_agent` 오케스트레이션, 6개 읽기 전용 도구 + 2개 HITL 승인 게이트 도구, 거절 사유 선호 학습 루프 |
+| **신규 구현** | `src/moimi_agent/agent/router.py` | 72시간 대화+알림 이어보기(`ContextStitcher`) · 2단 LLM 라우터 · 타임아웃 페일오버 |
+| **신규 구현** | `src/moimi_agent/agent/orchestrator.py` & `tools.py` | `create_deep_agent` 오케스트레이션, 6개 읽기 전용 도구 + 2개 HITL 승인 게이트 도구, 429/503/504 페일오버, 거절 사유 선호 학습 루프 |
 | **신규 구현** | `src/moimi_agent/agent/scripted_llm.py` | 오프라인 100% 재현용 `ScriptedDeepAgentChatModel(BaseChatModel)` |
-| **신규 구현** | `src/moimi_agent/cli.py`, `web/`, `data/scenarios/` | 6종 골든 시나리오, CLI(`run-all`, `ab-test`, `serve`), FastAPI 1페이지 관문 시각화 콘솔 |
+| **신규 구현 (Astryx 웹 콘솔)** | `web-ui/` → `src/moimi_agent/web/static/` | React 19 + TypeScript + Meta `@astryxdesign/core` v0.7.19(`ai-chat` 템플릿) 기반 3단 웹 콘솔(시나리오·개인화 레일, 그룹 채팅+`ChatToolCalls`, 3탭 인스펙터·HITL) |
+| **신규 구현 (CLI & 테스트)** | `src/moimi_agent/cli.py`, `data/scenarios/`, `tests/` | 6종 골든 시나리오, CLI(`run-all`, `ab-test`, `serve`), 단위·E2E 통합 테스트 15건+ |
 
 ---
 
 ## 3. 알려진 한계점 (Known Limitations)
 
-1. **실시간 메신저 연동 대신 로컬 이벤트 재생 기반**: 카카오톡/실시간 푸시 API 제약으로 인해 해커톤 범위에서는 표준 JSON 이벤트 스트림 재생(`fixture`)과 기상청·카카오 로컬 `live` 어댑터 구조로 구현했습니다.
+1. **카카오톡 공식 메신저 푸시 대신 자체 모이미 앱 브리지 + 로컬 재생 구조**: 카카오톡 개인 톡방 공식 API 제약으로 인해, 실시간 톡 감지는 자체 Android 앱(`morimi-android` → `/api/mobile/observe`)에서 동작하며 심사위원 재현은 로컬 JSON 이벤트 스트림(`fixture`) 및 기상청·카카오 로컬 `live` 어댑터로 제공합니다.
 2. **외부 API 미설정 시 `UNKNOWN` 처리**: `DATA_SOURCE_MODE=live`에서 `KAKAO_REST_API_KEY`가 없으면 fail-open으로 통과시키지 않고 `UNKNOWN`을 반환하므로, 실제 영업 확인 배지 검증에는 유효한 API 키가 필요합니다.
 3. **인메모리 체크포인터 사용**: 현재 `InMemorySaver`를 사용하여 프로세스 재시작 시 진행 중인 HITL 스레드 상태가 초기화됩니다(추후 `SqliteSaver` 교체로 즉시 영속화 가능).
 4. **기초 단위 선제 판단(시간·날씨·장소)**: 다수 참여자 간 실시간 다중 투표 조율은 포함하지 않으며, 개인 기준의 일정·제약 충돌 및 대안 공지 초안 준비에 집중했습니다.

@@ -120,7 +120,7 @@ class ScenarioRunResult(BaseModel):
     run_id: str
     scenario_id: str
     scenario_title: str
-    llm_mode_used: Literal["gemini", "scripted"]
+    llm_mode_used: Literal["gemini", "anthropic", "openai", "scripted"]
     router_model: str = ""
     deep_agent_model: str = ""
     llm_call_count: int = 0

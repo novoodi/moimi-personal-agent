@@ -155,7 +155,7 @@ export interface ScenarioRunResult {
   run_id: string;
   scenario_id: string;
   scenario_title: string;
-  llm_mode_used: 'gemini' | 'scripted';
+  llm_mode_used: 'gemini' | 'anthropic' | 'openai' | 'scripted';
   router_model: string;
   deep_agent_model: string;
   llm_call_count: number;
