@@ -15,6 +15,7 @@ from moimi_agent.gates.pii_scrubber import PiiScrubber
 from moimi_agent.gates.schemas import ToolCallRecord
 from moimi_agent.harness.guardrail import GuardrailService
 from moimi_agent.harness.review_rag import ReviewRetriever
+from moimi_agent.harness.weather_client import OpenMeteoWeatherClient
 
 logger = logging.getLogger(__name__)
 
@@ -99,25 +100,24 @@ def build_tools(workspace: ScenarioWorkspace, settings: Settings) -> tuple[list[
 
     @tool
     def check_weather_forecast(city: str, date: str) -> str:
-        """특정 도시와 날짜의 기상 예보를 조회합니다 (fixture 기본 / live 기상청 옵션)."""
+        """특정 도시와 날짜의 기상 예보를 조회합니다 (fixture 우선, live 모드 시 Open-Meteo 실기상 조회, 불가 시 UNKNOWN 반환)."""
         record = workspace.weather_data.get(date)
-        if record is None and settings.data_source_mode == "live" and settings.weather_api_key:
-            try:
-                # KMA API fallback notice; still honest if unavailable
-                record = {"source_id": f"weather:{date}", "city": city, "date": date, "summary": "실시간 기상청 조회 시도", "rain_prob": 0}
-            except Exception as exc:
-                logger.warning("Weather API error: %s", exc)
+        if record is None and settings.data_source_mode == "live":
+            record = OpenMeteoWeatherClient.fetch_daily(city=city, date=date)
         if record is None:
             record = {
                 "source_id": f"weather:{date}",
                 "city": city,
                 "date": date,
-                "summary": "확인 불가(예보 데이터 없음)",
+                "summary": "확인 불가(예보 범위 초과 또는 실시간 기상 조회 불가)",
                 "rain_prob": None,
                 "condition": "UNKNOWN",
             }
         src_id = record.get("source_id", f"weather:{date}")
-        workspace.valid_sources[src_id] = json.dumps(record, ensure_ascii=False)
+        workspace.valid_sources[src_id] = (
+            f"{record.get('date', date)} {record.get('city', city)} "
+            f"{record.get('condition', '')} (강수확률 {record.get('rain_prob')}%) - {record.get('summary', '')}"
+        )
         workspace.tool_calls.append(
             ToolCallRecord(
                 tool_name="check_weather_forecast",

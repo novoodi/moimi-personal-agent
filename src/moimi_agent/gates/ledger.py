@@ -153,5 +153,11 @@ class LedgerStore:
         )
         self._conn.commit()
 
+    def clear_room(self, room_id: str) -> None:
+        self._conn.execute("DELETE FROM event_revisions WHERE room_id = ?", (room_id,))
+        self._conn.execute("DELETE FROM notified_facts WHERE room_id = ?", (room_id,))
+        self._conn.execute("DELETE FROM latest_hashes WHERE entity_key LIKE ?", (f"%{room_id}%",))
+        self._conn.commit()
+
     def close(self) -> None:
         self._conn.close()

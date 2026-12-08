@@ -1,16 +1,22 @@
 import type {CSSProperties} from 'react';
 import {VStack, HStack, StackItem} from '@astryxdesign/core/Layout';
 import {Section} from '@astryxdesign/core/Section';
-import {ClickableCard} from '@astryxdesign/core/ClickableCard';
+import {List, ListItem} from '@astryxdesign/core/List';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Token} from '@astryxdesign/core/Token';
 import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
 import {Divider} from '@astryxdesign/core/Divider';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {Icon} from '@astryxdesign/core/Icon';
-import {PlayIcon, ArrowsRightLeftIcon} from '@heroicons/react/24/outline';
+import {
+  ArrowsRightLeftIcon,
+  PlusIcon,
+  CalendarDaysIcon,
+  BookmarkIcon,
+} from '@heroicons/react/24/outline';
 import type {
   ProfileVariant,
   ScenarioItem,
@@ -24,15 +30,19 @@ interface ScenarioSidebarProps {
   prefsText: string;
   maxTravelMinutes: string;
   transportMode: TransportMode;
+  fixedScheduleCount: number;
   isRunning: boolean;
   isAbRunning: boolean;
+  isSavingProfile: boolean;
   hasProfileB: boolean;
   onSelectScenario: (sc: ScenarioItem) => void;
+  onOpenCreateRoom: () => void;
+  onOpenFixedSchedule: () => void;
+  onSaveProfile: () => void;
   onProfileVariantChange: (variant: ProfileVariant) => void;
   onPrefsTextChange: (value: string) => void;
   onMaxTravelChange: (value: string) => void;
   onTransportModeChange: (mode: TransportMode) => void;
-  onRun: () => void;
   onRunAb: () => void;
 }
 
@@ -60,15 +70,19 @@ export function ScenarioSidebar({
   prefsText,
   maxTravelMinutes,
   transportMode,
+  fixedScheduleCount,
   isRunning,
   isAbRunning,
+  isSavingProfile,
   hasProfileB,
   onSelectScenario,
+  onOpenCreateRoom,
+  onOpenFixedSchedule,
+  onSaveProfile,
   onProfileVariantChange,
   onPrefsTextChange,
   onMaxTravelChange,
   onTransportModeChange,
-  onRun,
   onRunAb,
 }: ScenarioSidebarProps) {
   return (
@@ -79,55 +93,78 @@ export function ScenarioSidebar({
       dividers={['end']}
       style={sidebarScrollStyle}>
       <VStack gap={4}>
-        <VStack gap={1}>
-          <Heading level={2}>시나리오</Heading>
-          <Text type="supporting" color="secondary">
-            행동·침묵·재학습 6종 골든 케이스
-          </Text>
-        </VStack>
+        <HStack gap={2} vAlign="center" width="100%">
+          <StackItem size="fill">
+            <VStack gap={0}>
+              <Heading level={2}>모임 채팅방</Heading>
+              <Text type="supporting" color="secondary">
+                SQLite 영속 · {scenarios.length}개 방
+              </Text>
+            </VStack>
+          </StackItem>
+          <Button
+            label="새 모임방"
+            variant="primary"
+            size="sm"
+            icon={<Icon icon={PlusIcon} size="sm" />}
+            onClick={onOpenCreateRoom}
+          />
+        </HStack>
 
-        <VStack gap={2}>
+        <List density="balanced" edge="outset" hasDividers>
           {scenarios.map(sc => {
             const isSelected = sc.scenario_id === activeId;
             const isLocked = sc.room_status === 'CONFIRMED_LOCKED';
+            const isCustom = sc.is_preset === false;
+            const roomName = sc.room_name ?? sc.title;
+            const lastMsg = sc.messages[sc.messages.length - 1];
+            const preview = lastMsg
+              ? `${lastMsg.sender}: ${lastMsg.text}`
+              : sc.title;
+
             return (
-              <ClickableCard
+              <ListItem
                 key={sc.scenario_id}
-                label={`${sc.scenario_id}: ${sc.title}`}
-                variant={isSelected ? 'blue' : 'default'}
-                elevation={isSelected ? 'low' : 'none'}
-                padding={2}
-                onClick={() => onSelectScenario(sc)}>
-                <VStack gap={1} width="100%">
-                  <HStack gap={2} vAlign="center" width="100%">
-                    <StackItem size="fill">
-                      <Text
-                        type="supporting"
-                        weight="semibold"
-                        color={isSelected ? 'accent' : 'secondary'}>
-                        {sc.scenario_id}
-                      </Text>
-                    </StackItem>
-                    {isLocked && (
-                      <Badge label="확정 잠금" variant="neutral" />
-                    )}
-                  </HStack>
-                  <Text type="label" maxLines={2}>
-                    {sc.title}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    대화 {sc.messages.length}건 · 이벤트 {sc.event_count}건
-                  </Text>
-                </VStack>
-              </ClickableCard>
+                itemKey={sc.scenario_id}
+                isSelected={isSelected}
+                startContent={<Avatar name={roomName} size="sm" />}
+                label={roomName}
+                description={preview}
+                endContent={
+                  <Token
+                    label={
+                      isCustom
+                        ? 'MY'
+                        : isLocked
+                          ? '확정'
+                          : (sc.short_tag ?? 'OPEN')
+                    }
+                    size="sm"
+                    color={isCustom ? 'green' : isLocked ? 'gray' : 'blue'}
+                  />
+                }
+                onClick={() => onSelectScenario(sc)}
+              />
             );
           })}
-        </VStack>
+        </List>
 
         <Divider />
 
         <VStack gap={3}>
-          <Heading level={3}>개인화 프로파일</Heading>
+          <HStack gap={2} vAlign="center" width="100%">
+            <StackItem size="fill">
+              <Heading level={3}>내 모임 프로필</Heading>
+            </StackItem>
+            <Button
+              label={`고정 일정 (${fixedScheduleCount})`}
+              variant="secondary"
+              size="sm"
+              icon={<Icon icon={CalendarDaysIcon} size="sm" />}
+              isDisabled={!activeId}
+              onClick={onOpenFixedSchedule}
+            />
+          </HStack>
 
           <Selector
             label="프로필 프리셋"
@@ -171,28 +208,28 @@ export function ScenarioSidebar({
               />
             </StackItem>
           </HStack>
-        </VStack>
 
-        <VStack gap={2}>
           <Button
-            label="이벤트 재생 실행"
-            variant="primary"
-            width="100%"
-            icon={<Icon icon={PlayIcon} size="sm" />}
-            isLoading={isRunning}
-            isDisabled={!activeId || isAbRunning}
-            onClick={onRun}
-          />
-          <Button
-            label="s06 A/B 개인화 비교"
+            label="프로필 저장 (영속)"
             variant="secondary"
             width="100%"
-            icon={<Icon icon={ArrowsRightLeftIcon} size="sm" />}
-            isLoading={isAbRunning}
-            isDisabled={isRunning}
-            onClick={onRunAb}
+            size="sm"
+            icon={<Icon icon={BookmarkIcon} size="sm" />}
+            isLoading={isSavingProfile}
+            isDisabled={!activeId || profileVariant !== 'default'}
+            onClick={onSaveProfile}
           />
         </VStack>
+
+        <Button
+          label="s06 A/B 개인화 비교"
+          variant="secondary"
+          width="100%"
+          icon={<Icon icon={ArrowsRightLeftIcon} size="sm" />}
+          isLoading={isAbRunning}
+          isDisabled={isRunning}
+          onClick={onRunAb}
+        />
       </VStack>
     </Section>
   );

@@ -22,14 +22,16 @@
    · Gate 5~6: Guardrail/Reflection/Evidence 검증 + HITL interrupt_on + LangSmith
           │
           ▼
-🖥️ Astryx 웹 콘솔 (http://127.0.0.1:8001, web-ui/ → src/moimi_agent/web/static)
-   · 6종 시나리오 재생, 단톡방 스트림 + ChatToolCalls + 3탭 인스펙터(결과물·HITL / 6단 관문 / A/B 비교)
+🖥️ Astryx 웹 채팅앱 (http://127.0.0.1:8001, web-ui/ → src/moimi_agent/web/static)
+   · SQLite 영속 모임방(`data/moimi_app.db`) + 새 모임방 생성 + 내 고정 일정 관리 + 초대 링크 WebSocket 실시간 동기화
+   · Open-Meteo 무키 실기상 예보 점검 + 카카오 로컬 실영업 검증(`live`) + 인라인 HITL 승인 카드
+   · 토글 가능한 우측 에이전트 검증 패널(결과물·HITL / 6단 관문 / A/B 비교) + `Dockerfile` 원클릭 배포 지원
 ```
 
 ### 핵심 특징 (심사 기준 100점 대응)
 - **실제 유용성 (30점)**: 단톡방 일정 충돌·3일 내 악천후·예약 장소 폐업 감지 시 **① Before/After Diff 일정표 + ② 3-상태 검증 대안 장소 카드 + ③ 복사 가능한 단톡방 공지 초안** 3종 세트를 준비합니다.
 - **판단 정확성 (25점)**: 리비전 장부(`LedgerStore`) + 원본 재확인(`recheck_origin`) + 사전 차단(`PreFilter`)으로 **초기 백필·잡담·중복·기해결 사안은 LLM 호출 0회로 침묵(`SILENT`)**합니다.
-- **작업 완수 (20점)**: `create_deep_agent` + 읽기 전용 도구 6종 + 서버 3중 검증 루프(`EvidenceChecker` · `Guardrail` · `Reflection`)를 거치며, `gemini` / `anthropic` / `openai` / 오프라인 `scripted` 모드로 심사위원 환경에서 100% 재현됩니다.
+- **작업 완수 (20점)**: `create_deep_agent` + 읽기 전용 도구 6종 + 서버 3중 검증 루프(`EvidenceChecker` · `Guardrail` · `Reflection`)를 거치며, `gemini` / `anthropic` / `openai` / 오프라인 `scripted` 모드로 심사위원 환경에서 100% 재현됩니다. (`s01`의 `CLOSED` → `OPEN` 자가 교정 루프는 `scripted` 모드와 E2E 테스트에서 결정적으로 검증되며, 라이브 Gemini 실행은 1차에 바로 `OPEN` 장소로 수렴합니다.)
 - **개인화 (15점)**: 사용자 선호(`좋아요:`/`싫어요:`), 이동수단(`transit`/`car`), 최대 이동시간, 고정 일정, 과거 모임 후기를 바꾸면 동일 이벤트에서 다른 시간·장소 대안이 도출됩니다.
 - **통제 · 추적 (10점)**: `interrupt_on` + `InMemorySaver` 기반 **승인(`approve`) · 수정(`edit`) · 거절(`reject`)** HITL 통제를 강제하며, 거절 사유는 `UserProfile.preferences`에 자동 학습됩니다.
 
@@ -68,10 +70,10 @@ cp .env.example .env
 |---|---|
 | `GEMINI_API_KEY` (또는 `GOOGLE_API_KEY`) | `google_genai:gemini-3.5-flash-lite` / `google_genai:gemini-3.5-flash` |
 | `ANTHROPIC_API_KEY` | `anthropic:claude-3-5-haiku-latest` / `anthropic:claude-3-5-sonnet-latest` |
-| `OPENAI_API_KEY` | `openai:gpt-4o-mini` / `openai:gpt-4o` *(선택: `uv pip install langchain-openai`)* |
+| `OPENAI_API_KEY` | `openai:gpt-4o-mini` / `openai:gpt-4o` *(선택: `uv sync --extra openai`)* |
 | **키 없음 (또는 `--llm scripted`)** | 내장 `ScriptedDeepAgentChatModel` — `create_deep_agent`·6개 도구·HITL 인터럽트 오프라인 재현 |
 
-### 1) 단위 & E2E 통합 테스트 실행 (15건)
+### 1) 단위 & E2E 통합 테스트 실행 (24건)
 ```bash
 uv run pytest -v
 ```
@@ -80,15 +82,19 @@ uv run pytest -v
 ```bash
 uv run moimi-agent run-all
 ```
-- 실행 결과: [`runs/golden_execution_report.md`](runs/golden_execution_report.md) 및 `runs/golden/*.json` 생성
+- 실행 결과: [`runs/golden_execution_report.md`](runs/golden_execution_report.md) 및 `runs/golden/*.json` (총 8건: `s05` 거절·재실행 분리 + `s06` A/B 포함) 생성
 
 ### 3) 개인화 A/B 비교 및 Astryx 웹 콘솔 실행
 ```bash
 # 개인화 A/B 비교 (s06: 대중교통 vs 자차+주차후기)
 uv run moimi-agent ab-test
 
-# Astryx 디자인 시스템 3단 웹 콘솔 + Android 백엔드 서버 (http://127.0.0.1:8001)
+# Astryx 디자인 시스템 3단 웹 채팅앱 + Android 백엔드 서버 (http://127.0.0.1:8001)
 uv run moimi-agent serve --port 8001
+
+# Docker 클라우드 배포 (Cloud Run / Railway / Fly.io)
+docker build -t moimi-personal-agent .
+docker run -p 8001:8001 -e GEMINI_API_KEY=... moimi-personal-agent
 ```
 
 ### 4) Android 모이미 앱(`morimi-android`) 연동 실행
@@ -103,4 +109,4 @@ uv run moimi-agent serve --port 8001
 - [`docs/PROPOSAL_10P_DRAFT.md`](docs/PROPOSAL_10P_DRAFT.md) — 제출용 10쪽 설명서 블루프린트 (Page 1~10)
 - [`docs/DEMO_VIDEO_SCRIPT.md`](docs/DEMO_VIDEO_SCRIPT.md) — 3분 시연 영상 대본
 - [`docs/ARCHITECTURE_AND_SCOPE.md`](docs/ARCHITECTURE_AND_SCOPE.md) — Deep Agents 담당 단계 · 기존 모이미 자산 vs 신규 구현 범위 · 알려진 한계
-- [`runs/golden_execution_report.md`](runs/golden_execution_report.md) — 핵심 실행 기록 6종(7건: 행동·침묵·승인거절·개인화 A/B)
+- [`runs/golden_execution_report.md`](runs/golden_execution_report.md) — 핵심 실행 기록 6종(8건: 행동·침묵·거절·재학습·개인화 A/B)

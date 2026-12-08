@@ -20,31 +20,59 @@ import {
   ChatToolCalls,
 } from '@astryxdesign/core/Chat';
 import {Avatar} from '@astryxdesign/core/Avatar';
+import {Banner} from '@astryxdesign/core/Banner';
+import {Card} from '@astryxdesign/core/Card';
 import {ClickableCard} from '@astryxdesign/core/ClickableCard';
 import {Section} from '@astryxdesign/core/Section';
 import {Timestamp} from '@astryxdesign/core/Timestamp';
 import {Button} from '@astryxdesign/core/Button';
 import {Badge, type BadgeProps} from '@astryxdesign/core/Badge';
+import {Token} from '@astryxdesign/core/Token';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {Selector} from '@astryxdesign/core/Selector';
 import {Icon} from '@astryxdesign/core/Icon';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Toolbar} from '@astryxdesign/core/Toolbar';
 import {useResizable, ResizeHandle} from '@astryxdesign/core/Resizable';
 import {rtlStyles} from '@astryxdesign/core/utils';
 import {useToast} from '@astryxdesign/core/Toast';
+import {useClipboard} from '@astryxdesign/core/hooks';
 import {VisuallyHidden} from '@astryxdesign/core/VisuallyHidden';
 import {
   Bars3Icon,
   SunIcon,
   MoonIcon,
-  PlayIcon,
+  BoltIcon,
+  ArrowPathIcon,
   ArrowsRightLeftIcon,
   ShieldCheckIcon,
   ChevronRightIcon,
+  CheckIcon,
+  PencilSquareIcon,
+  NoSymbolIcon,
+  LinkIcon,
+  TrashIcon,
+  CloudIcon,
 } from '@heroicons/react/24/outline';
 import {themes, defaultThemeSlug} from './astryx-themes';
-import {fetchScenarios, runAbTest, runScenario, submitHitl} from './api';
+import {
+  addFixedSchedule,
+  createRoom,
+  deleteFixedSchedule,
+  deleteRoom,
+  fetchRooms,
+  resetChatRoom,
+  runAbTest,
+  runLiveWeatherCheck,
+  runScenario,
+  sendChatMessage,
+  submitHitl,
+  updateRoomProfile,
+  type CreateRoomParams,
+} from './api';
 import type {
   AbTestResult,
+  CalendarEventItem,
   FinalStatus,
   HitlDecision,
   ProfileVariant,
@@ -54,6 +82,8 @@ import type {
 } from './types';
 import {ScenarioSidebar} from './components/ScenarioSidebar';
 import {InspectorPanel, type InspectorTab} from './components/InspectorPanel';
+import {CreateRoomDialog} from './components/CreateRoomDialog';
+import {FixedScheduleDialog} from './components/FixedScheduleDialog';
 
 const MOBILE_MAX_WIDTH = 767;
 
@@ -117,18 +147,19 @@ html, body, #root {
 }
 `;
 
-interface LiveMessage {
-  id: string;
-  sender: string;
-  timestamp: string;
-  text: string;
-}
-
 function statusBadgeVariant(status: FinalStatus): BadgeProps['variant'] {
   if (status === 'APPROVED' || status === 'DIGEST_READY') return 'success';
   if (status === 'PENDING_APPROVAL' || status === 'EDITED') return 'warning';
   if (status === 'REJECTED' || status === 'FAILED') return 'error';
   return 'neutral';
+}
+
+function placeTokenColor(
+  status: 'OPEN' | 'CLOSED' | 'UNKNOWN',
+): 'green' | 'red' | 'orange' {
+  if (status === 'OPEN') return 'green';
+  if (status === 'CLOSED') return 'red';
+  return 'orange';
 }
 
 function MoimiConsole({
@@ -139,6 +170,8 @@ function MoimiConsole({
   onToggleColorMode: () => void;
 }) {
   const showToast = useToast();
+  const {copy} = useClipboard({announce: '초대 링크가 복사되었습니다'});
+
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [profileVariant, setProfileVariant] =
@@ -146,16 +179,27 @@ function MoimiConsole({
   const [prefsText, setPrefsText] = useState('');
   const [maxTravelMinutes, setMaxTravelMinutes] = useState('30');
   const [transportMode, setTransportMode] = useState<TransportMode>('transit');
+  const [currentSender, setCurrentSender] = useState('김정현');
 
   const [runResult, setRunResult] = useState<ScenarioRunResult | null>(null);
   const [abResult, setAbResult] = useState<AbTestResult | null>(null);
-  const [liveMessages, setLiveMessages] = useState<LiveMessage[]>([]);
   const [liveInput, setLiveInput] = useState('');
+  const [inlineHitlNote, setInlineHitlNote] = useState('');
+  const [hasTriggeredPreset, setHasTriggeredPreset] = useState(false);
+
+  const [onlineCount, setOnlineCount] = useState(1);
+  const [onlineUsers, setOnlineUsers] = useState<string[]>([]);
 
   const [isLoadingScenarios, setIsLoadingScenarios] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [isHitlSubmitting, setIsHitlSubmitting] = useState(false);
   const [isAbRunning, setIsAbRunning] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
+  const [isCreatingRoom, setIsCreatingRoom] = useState(false);
+  const [isFixedScheduleOpen, setIsFixedScheduleOpen] = useState(false);
+  const [isUpdatingSchedule, setIsUpdatingSchedule] = useState(false);
+  const [isCheckingLive, setIsCheckingLive] = useState(false);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isArtifactOpen, setIsArtifactOpen] = useState(true);
@@ -165,41 +209,65 @@ function MoimiConsole({
 
   const rootRef = useRef<HTMLElement>(null);
   const artifactResize = useResizable({
-    defaultSize: 480,
-    minSize: 380,
-    maxSize: 820,
+    defaultSize: 440,
+    minSize: 360,
+    maxSize: 800,
     autoSaveId: 'moimi-proactive-inspector',
   });
 
   const activeScenario =
     scenarios.find(s => s.scenario_id === activeId) ?? null;
 
-  const applyScenarioSelection = (sc: ScenarioItem) => {
+  const hydrateRoomState = (sc: ScenarioItem, resetTransient: boolean) => {
     setActiveId(sc.scenario_id);
-    setProfileVariant('default');
+    if (resetTransient) {
+      setProfileVariant('default');
+      setHasTriggeredPreset(false);
+      setInlineHitlNote('');
+    }
     setPrefsText((sc.user_profile.preferences || []).join('\n'));
     setMaxTravelMinutes(String(sc.user_profile.max_travel_minutes || 30));
     setTransportMode(sc.user_profile.transport_mode || 'transit');
-    setRunResult(null);
-    setLiveMessages([]);
-    setInspectorTab('deliverables');
+    setRunResult(sc.latest_run ?? null);
+    if (resetTransient) {
+      const participants = sc.participants ?? [];
+      setCurrentSender(
+        participants[0] ?? sc.user_profile.name ?? '김정현',
+      );
+      setInspectorTab('deliverables');
+    }
+  };
+
+  const applyScenarioSelection = (sc: ScenarioItem) => {
+    hydrateRoomState(sc, true);
   };
 
   useEffect(() => {
     let active = true;
-    fetchScenarios()
+    const params = new URLSearchParams(window.location.search);
+    const invitedRoom = params.get('room');
+    const invitedAs = params.get('as');
+
+    fetchRooms()
       .then(list => {
         if (!active) return;
         setScenarios(list);
         if (list.length > 0) {
-          applyScenarioSelection(list[0]);
+          const target =
+            (invitedRoom
+              ? list.find(r => r.scenario_id === invitedRoom)
+              : null) ?? list[0];
+          hydrateRoomState(target, true);
+          if (invitedAs) {
+            setCurrentSender(invitedAs);
+          }
         }
       })
       .catch(err => {
         if (!active) return;
         showToast({
           type: 'error',
-          body: `시나리오 로드 실패: ${err instanceof Error ? err.message : String(err)}`,
+          body: `채팅방 목록 로드 실패: ${err instanceof Error ? err.message : String(err)}`,
           uniqueID: 'load-error',
         });
       })
@@ -210,6 +278,57 @@ function MoimiConsole({
       active = false;
     };
   }, []);
+
+  // Real-time WebSocket connection for multi-user room sync & presence
+  useEffect(() => {
+    if (!activeId) return;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws/rooms/${encodeURIComponent(activeId)}?user=${encodeURIComponent(currentSender)}`;
+    const ws = new WebSocket(wsUrl);
+
+    ws.onmessage = event => {
+      try {
+        const data = JSON.parse(String(event.data)) as {
+          type?: string;
+          online_count?: number;
+          online_users?: string[];
+          room?: ScenarioItem;
+        };
+        if (data.type === 'presence') {
+          setOnlineCount(data.online_count ?? 1);
+          setOnlineUsers(data.online_users ?? []);
+        } else if (data.type === 'room_updated' && data.room) {
+          const updatedRoom = data.room;
+          setScenarios(prev =>
+            prev.map(r =>
+              r.scenario_id === updatedRoom.scenario_id ? updatedRoom : r,
+            ),
+          );
+          setRunResult(updatedRoom.latest_run ?? null);
+          setPrefsText((updatedRoom.user_profile.preferences || []).join('\n'));
+          setMaxTravelMinutes(
+            String(updatedRoom.user_profile.max_travel_minutes || 30),
+          );
+          setTransportMode(
+            updatedRoom.user_profile.transport_mode || 'transit',
+          );
+        }
+      } catch {
+        // Ignore malformed websocket frames
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send('ping');
+      }
+    }, 25000);
+
+    return () => {
+      window.clearInterval(timer);
+      ws.close();
+    };
+  }, [activeId, currentSender]);
 
   const handleProfileVariantChange = (next: ProfileVariant) => {
     setProfileVariant(next);
@@ -233,31 +352,51 @@ function MoimiConsole({
     }
   };
 
-  const executeRun = async (customEventText?: string) => {
+  const parsedProfileParams = () => {
+    const prefs = prefsText
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const parsedMinutes = parseInt(maxTravelMinutes || '30', 10);
+    return {
+      custom_preferences: profileVariant === 'default' ? prefs : null,
+      custom_max_travel_minutes: Number.isNaN(parsedMinutes)
+        ? 30
+        : parsedMinutes,
+      custom_transport_mode: transportMode,
+    };
+  };
+
+  const refreshRooms = async (selectId?: string) => {
+    const list = await fetchRooms();
+    setScenarios(list);
+    const targetId = selectId ?? activeId;
+    if (targetId) {
+      const found = list.find(r => r.scenario_id === targetId);
+      if (found) {
+        setRunResult(found.latest_run ?? null);
+      }
+    }
+  };
+
+  const triggerPresetScenario = async () => {
     if (!activeId) return;
     setIsRunning(true);
+    setHasTriggeredPreset(true);
+    setInlineHitlNote('');
     try {
-      const prefs = prefsText
-        .split('\n')
-        .map(s => s.trim())
-        .filter(Boolean);
-      const parsedMinutes = parseInt(maxTravelMinutes || '30', 10);
+      const prof = parsedProfileParams();
       const result = await runScenario({
         scenario_id: activeId,
         profile_variant: profileVariant,
-        custom_preferences: profileVariant === 'default' ? prefs : null,
-        custom_max_travel_minutes: Number.isNaN(parsedMinutes)
-          ? 30
-          : parsedMinutes,
-        custom_transport_mode: transportMode,
-        custom_event_text: customEventText,
+        ...prof,
       });
       setRunResult(result);
-      openInspector(result.final_status === 'SILENT' ? 'gates' : 'deliverables');
+      await refreshRooms(activeId);
     } catch (err) {
       showToast({
         type: 'error',
-        body: `실행 실패: ${err instanceof Error ? err.message : String(err)}`,
+        body: `시나리오 트리거 실패: ${err instanceof Error ? err.message : String(err)}`,
         uniqueID: 'run-error',
       });
     } finally {
@@ -265,24 +404,187 @@ function MoimiConsole({
     }
   };
 
-  const handleLiveSubmit = (value: string) => {
+  const handleLiveSubmit = async (value: string) => {
     const trimmed = value.trim();
     if (!trimmed || !activeScenario) return;
     setLiveInput('');
-    setLiveMessages(prev => [
-      ...prev,
-      {
-        id: `live-${Date.now()}`,
-        sender: activeScenario.user_profile.name,
-        timestamp: new Date().toISOString(),
+    setInlineHitlNote('');
+    setIsRunning(true);
+
+    try {
+      const prof = parsedProfileParams();
+      const result = await sendChatMessage({
+        scenario_id: activeScenario.scenario_id,
+        sender: currentSender,
         text: trimmed,
-      },
-    ]);
-    void executeRun(trimmed);
+        recent_messages: activeScenario.messages.map(m => ({
+          id: m.id,
+          sender: m.sender,
+          timestamp: m.timestamp,
+          text: m.text,
+        })),
+        profile_variant: profileVariant,
+        ...prof,
+      });
+      setRunResult(result);
+      await refreshRooms(activeScenario.scenario_id);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        body: `메시지 전송 실패: ${err instanceof Error ? err.message : String(err)}`,
+        uniqueID: 'chat-send-error',
+      });
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const handleResetRoom = async () => {
+    if (!activeScenario) return;
+    try {
+      await resetChatRoom(activeScenario.scenario_id);
+      const list = await fetchRooms();
+      setScenarios(list);
+      const resetTarget = list.find(
+        r => r.scenario_id === activeScenario.scenario_id,
+      );
+      if (resetTarget) {
+        applyScenarioSelection(resetTarget);
+      }
+      showToast({
+        body: `'${activeScenario.room_name ?? activeScenario.title}' 대화가 초기화되었습니다.`,
+        uniqueID: 'reset-done',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        body: `초기화 실패: ${err instanceof Error ? err.message : String(err)}`,
+        uniqueID: 'reset-error',
+      });
+    }
+  };
+
+  const handleCreateRoom = async (params: CreateRoomParams) => {
+    setIsCreatingRoom(true);
+    try {
+      const created = await createRoom(params);
+      const list = await fetchRooms();
+      setScenarios(list);
+      setIsCreateRoomOpen(false);
+      applyScenarioSelection(created);
+      showToast({
+        body: `'${created.room_name ?? created.title}' 모임방이 생성되었습니다.`,
+        uniqueID: 'create-room-done',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        body: `모임방 생성 실패: ${err instanceof Error ? err.message : String(err)}`,
+        uniqueID: 'create-room-error',
+      });
+    } finally {
+      setIsCreatingRoom(false);
+    }
+  };
+
+  const handleDeleteRoom = async () => {
+    if (!activeScenario || activeScenario.is_preset !== false) return;
+    try {
+      await deleteRoom(activeScenario.scenario_id);
+      const list = await fetchRooms();
+      setScenarios(list);
+      if (list.length > 0) {
+        applyScenarioSelection(list[0]);
+      }
+      showToast({
+        body: '사용자 생성 모임방이 삭제되었습니다.',
+        uniqueID: 'delete-room-done',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        body: `삭제 실패: ${err instanceof Error ? err.message : String(err)}`,
+        uniqueID: 'delete-room-error',
+      });
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    if (!activeScenario) return;
+    setIsSavingProfile(true);
+    try {
+      const prof = parsedProfileParams();
+      await updateRoomProfile(activeScenario.scenario_id, {
+        preferences: prof.custom_preferences ?? [],
+        max_travel_minutes: prof.custom_max_travel_minutes,
+        transport_mode: prof.custom_transport_mode,
+      });
+      await refreshRooms(activeScenario.scenario_id);
+      showToast({
+        body: '프로필 제약이 SQLite에 영속 저장되었습니다.',
+        uniqueID: 'save-profile-done',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        body: `프로필 저장 실패: ${err instanceof Error ? err.message : String(err)}`,
+        uniqueID: 'save-profile-error',
+      });
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleAddFixedSchedule = async (item: {
+    title: string;
+    date: string;
+    start_time: string;
+    end_time: string;
+    location: string;
+  }) => {
+    if (!activeScenario) return;
+    setIsUpdatingSchedule(true);
+    try {
+      await addFixedSchedule(activeScenario.scenario_id, item);
+      await refreshRooms(activeScenario.scenario_id);
+      showToast({
+        body: `고정 일정 '${item.title}'이 추가되었습니다.`,
+        uniqueID: 'add-fs-done',
+      });
+    } finally {
+      setIsUpdatingSchedule(false);
+    }
+  };
+
+  const handleDeleteFixedSchedule = async (eventId: string) => {
+    if (!activeScenario) return;
+    setIsUpdatingSchedule(true);
+    try {
+      await deleteFixedSchedule(activeScenario.scenario_id, eventId);
+      await refreshRooms(activeScenario.scenario_id);
+    } finally {
+      setIsUpdatingSchedule(false);
+    }
+  };
+
+  const handleCopyInviteLink = () => {
+    if (!activeScenario) return;
+    const guestName =
+      (activeScenario.participants ?? []).find(p => p !== currentSender) ??
+      '친구';
+    const url = `${window.location.origin}/?room=${encodeURIComponent(activeScenario.scenario_id)}&as=${encodeURIComponent(guestName)}`;
+    void copy(url).then(ok => {
+      showToast({
+        body: ok
+          ? `초대 링크 복사 완료 (${guestName} 역할로 새 탭에서 열어보세요)`
+          : '초대 링크 복사에 실패했습니다.',
+        uniqueID: 'invite-copy',
+      });
+    });
   };
 
   const handleHitlDecision = async (decision: HitlDecision, note: string) => {
-    if (!runResult) return;
+    if (!runResult || !activeScenario) return;
     setIsHitlSubmitting(true);
     try {
       const updated = await submitHitl({
@@ -292,15 +594,20 @@ function MoimiConsole({
         edited_start: decision === 'edit' ? '19:30' : null,
       });
       setRunResult(updated);
-      if (updated.updated_preferences && updated.updated_preferences.length > 0) {
+      if (
+        updated.updated_preferences &&
+        updated.updated_preferences.length > 0
+      ) {
         setPrefsText(updated.updated_preferences.join('\n'));
       }
+      await refreshRooms(activeScenario.scenario_id);
+
       showToast({
         body:
           decision === 'approve'
-            ? '외부 캘린더 및 단톡방 공지가 승인 반영되었습니다.'
+            ? '모임 일정 및 단톡방 공지가 승인 반영되었습니다.'
             : decision === 'edit'
-              ? '19:30으로 수정 승인 반영되었습니다.'
+              ? '19:30으로 수정 반영되었습니다.'
               : '거절되었으며 선호 제약이 재학습되었습니다.',
         uniqueID: 'hitl-done',
       });
@@ -336,8 +643,44 @@ function MoimiConsole({
     }
   };
 
+  const handleLiveWeatherCheck = async () => {
+    if (!activeScenario) return;
+    setIsCheckingLive(true);
+    try {
+      const res = await runLiveWeatherCheck(activeScenario.scenario_id);
+      setRunResult(res.run_result);
+      await refreshRooms(activeScenario.scenario_id);
+      const summary =
+        res.weather && typeof res.weather.summary === 'string'
+          ? res.weather.summary
+          : '예보 범위 초과 또는 확인 불가(UNKNOWN)';
+      showToast({
+        body: `실시간 Open-Meteo 조회: ${summary}`,
+        uniqueID: 'live-weather-done',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        body: `실시간 날씨 점검 실패: ${err instanceof Error ? err.message : String(err)}`,
+        uniqueID: 'live-weather-error',
+      });
+    } finally {
+      setIsCheckingLive(false);
+    }
+  };
+
   const pkg = runResult?.prepared_package;
   const lastGate = runResult?.gates[runResult.gates.length - 1];
+  const roomName =
+    activeScenario?.room_name ?? activeScenario?.title ?? '모이미';
+  const participants = activeScenario?.participants ?? [];
+  const senderChoices = Array.from(
+    new Set([currentSender, ...participants, '김정현', '친구']),
+  ).map(name => ({value: name, label: name}));
+  const isLockedRoom = activeScenario?.room_status === 'CONFIRMED_LOCKED';
+  const activeSchedule: CalendarEventItem | null =
+    activeScenario?.calendar_events[0] ?? null;
+  const isScheduleConfirmed = activeSchedule?.status === 'CONFIRMED';
 
   return (
     <VStack ref={rootRef} style={rootStyle}>
@@ -347,12 +690,12 @@ function MoimiConsole({
         header={
           <Section variant="section" padding={0} dividers={['bottom']}>
             <Toolbar
-              label="모이미 퍼스널 에이전트 상단 도구 모음"
+              label="모이미 앱 상단 도구 모음"
               size="sm"
               startContent={
                 <HStack gap={2} vAlign="center">
                   <Button
-                    label="시나리오 패널 토글"
+                    label="채팅방 목록 토글"
                     variant="ghost"
                     isIconOnly
                     icon={<Icon icon={Bars3Icon} size="sm" />}
@@ -360,10 +703,10 @@ function MoimiConsole({
                   />
                   <VStack gap={0}>
                     <Heading level={2} accessibilityLevel={1}>
-                      모이미 퍼스널 에이전트
+                      모이미 (Moimi)
                     </Heading>
                     <Text type="supporting" color="secondary">
-                      LangChain Deep Agents × 6단 판단 관문
+                      실시간 선제형 모임 채팅 앱 · LangChain Deep Agents
                     </Text>
                   </VStack>
                 </HStack>
@@ -389,28 +732,26 @@ function MoimiConsole({
                   <Button
                     label="A/B 비교"
                     variant="secondary"
+                    size="sm"
                     icon={<Icon icon={ArrowsRightLeftIcon} size="sm" />}
                     isLoading={isAbRunning}
                     isDisabled={isRunning}
                     onClick={() => void handleRunAb()}
                   />
                   <Button
-                    label="이벤트 재생"
-                    variant="primary"
-                    icon={<Icon icon={PlayIcon} size="sm" />}
-                    isLoading={isRunning}
-                    isDisabled={!activeId || isAbRunning}
-                    onClick={() => void executeRun()}
+                    label={isArtifactOpen ? '검증 패널 닫기' : '검증 패널'}
+                    variant={isArtifactOpen ? 'secondary' : 'primary'}
+                    size="sm"
+                    icon={<Icon icon={ShieldCheckIcon} size="sm" />}
+                    onClick={() => {
+                      const width = rootRef.current?.offsetWidth ?? Infinity;
+                      if (width <= MOBILE_MAX_WIDTH) {
+                        setIsArtifactDialogOpen(prev => !prev);
+                      } else {
+                        setIsArtifactOpen(prev => !prev);
+                      }
+                    }}
                   />
-                  {!isArtifactOpen && (
-                    <Button
-                      label="인스펙터 열기"
-                      variant="ghost"
-                      isIconOnly
-                      icon={<Icon icon={ShieldCheckIcon} size="sm" />}
-                      onClick={() => openInspector()}
-                    />
-                  )}
                 </HStack>
               }
             />
@@ -418,7 +759,7 @@ function MoimiConsole({
         }
         content={
           <LayoutContent role="main" padding={0}>
-            <VisuallyHidden as="h1">모이미 퍼스널 에이전트 콘솔</VisuallyHidden>
+            <VisuallyHidden as="h1">모이미 선제형 모임 채팅 앱</VisuallyHidden>
             <HStack height="100%">
               {isSidebarOpen && (
                 <ScenarioSidebar
@@ -428,15 +769,21 @@ function MoimiConsole({
                   prefsText={prefsText}
                   maxTravelMinutes={maxTravelMinutes}
                   transportMode={transportMode}
+                  fixedScheduleCount={
+                    activeScenario?.user_profile.fixed_schedules?.length ?? 0
+                  }
                   isRunning={isRunning}
                   isAbRunning={isAbRunning}
+                  isSavingProfile={isSavingProfile}
                   hasProfileB={Boolean(activeScenario?.has_profile_b)}
                   onSelectScenario={applyScenarioSelection}
+                  onOpenCreateRoom={() => setIsCreateRoomOpen(true)}
+                  onOpenFixedSchedule={() => setIsFixedScheduleOpen(true)}
+                  onSaveProfile={() => void handleSaveProfile()}
                   onProfileVariantChange={handleProfileVariantChange}
                   onPrefsTextChange={setPrefsText}
                   onMaxTravelChange={setMaxTravelMinutes}
                   onTransportModeChange={setTransportMode}
-                  onRun={() => void executeRun()}
                   onRunAb={() => void handleRunAb()}
                 />
               )}
@@ -446,6 +793,103 @@ function MoimiConsole({
                 className={
                   isArtifactOpen ? 'ai-chat-column-beside-handle' : undefined
                 }>
+                {activeScenario && (
+                  <Section variant="section" padding={0} dividers={['bottom']}>
+                    <Toolbar
+                      label="현재 채팅방 헤더"
+                      size="sm"
+                      startContent={
+                        <HStack gap={2} vAlign="center">
+                          <Avatar name={roomName} size="sm" />
+                          <VStack gap={0}>
+                            <HStack gap={2} vAlign="center" wrap="wrap">
+                              <Heading level={3}>{roomName}</Heading>
+                              <Token
+                                label={isLockedRoom ? '확정 잠금' : '조율 중'}
+                                size="sm"
+                                color={isLockedRoom ? 'gray' : 'blue'}
+                              />
+                              <Token
+                                label={`실시간 · ${onlineCount}명`}
+                                size="sm"
+                                color="green"
+                                description={onlineUsers.join(', ')}
+                              />
+                            </HStack>
+                            <Text type="supporting" color="secondary">
+                              {participants.length > 0
+                                ? `${participants.join(' · ')} (${participants.length}명)`
+                                : activeScenario.room_id}
+                            </Text>
+                          </VStack>
+                        </HStack>
+                      }
+                      endContent={
+                        <HStack gap={1} vAlign="center">
+                          <Button
+                            label={
+                              activeScenario.trigger_label ??
+                              '시나리오 이벤트 수신'
+                            }
+                            variant="primary"
+                            size="sm"
+                            icon={<Icon icon={BoltIcon} size="sm" />}
+                            isLoading={isRunning}
+                            isDisabled={isAbRunning || isCheckingLive}
+                            onClick={() => void triggerPresetScenario()}
+                          />
+                          <Button
+                            label="실시간 날씨"
+                            variant="secondary"
+                            size="sm"
+                            icon={<Icon icon={CloudIcon} size="sm" />}
+                            isLoading={isCheckingLive}
+                            isDisabled={isRunning || isAbRunning}
+                            onClick={() => void handleLiveWeatherCheck()}
+                          />
+                          <Button
+                            label="초대 링크"
+                            variant="ghost"
+                            size="sm"
+                            icon={<Icon icon={LinkIcon} size="sm" />}
+                            onClick={handleCopyInviteLink}
+                          />
+                          <Button
+                            label="대화 초기화"
+                            variant="ghost"
+                            size="sm"
+                            isIconOnly
+                            icon={<Icon icon={ArrowPathIcon} size="sm" />}
+                            isDisabled={isRunning}
+                            onClick={() => void handleResetRoom()}
+                          />
+                          {activeScenario.is_preset === false && (
+                            <Button
+                              label="모임방 삭제"
+                              variant="ghost"
+                              size="sm"
+                              isIconOnly
+                              icon={<Icon icon={TrashIcon} size="sm" />}
+                              isDisabled={isRunning}
+                              onClick={() => void handleDeleteRoom()}
+                            />
+                          )}
+                        </HStack>
+                      }
+                    />
+                  </Section>
+                )}
+
+                {activeSchedule && (
+                  <Banner
+                    container="section"
+                    status={isScheduleConfirmed ? 'success' : 'info'}
+                    title={`${activeSchedule.title} · ${activeSchedule.date} ${activeSchedule.start_time}~${activeSchedule.end_time}`}
+                    description={`현재 장소: ${activeSchedule.location} (${isScheduleConfirmed ? '승인 확정' : activeSchedule.status})`}
+                    collapsible={false}
+                  />
+                )}
+
                 <ChatLayout
                   density="balanced"
                   style={chatLayoutStyle}
@@ -453,21 +897,30 @@ function MoimiConsole({
                     <ChatComposer
                       value={liveInput}
                       onChange={setLiveInput}
-                      onSubmit={handleLiveSubmit}
+                      onSubmit={value => void handleLiveSubmit(value)}
                       isDisabled={!activeId || isRunning}
                       placeholder={
                         activeScenario
-                          ? `${activeScenario.user_profile.name}님 단톡방에 실시간 이벤트 메시지 보내기...`
-                          : '시나리오를 불러오는 중...'
+                          ? `${currentSender}(으)로 ${roomName}에 메시지 보내기...`
+                          : '채팅방을 불러오는 중...'
                       }
                       input={<ChatComposerInput />}
                       footerActions={
                         activeScenario ? (
-                          <Text type="supporting" color="secondary">
-                            {activeScenario.room_id} ·{' '}
-                            {activeScenario.room_status} · 목표:{' '}
-                            {activeScenario.user_profile.goal}
-                          </Text>
+                          <HStack gap={3} vAlign="center" wrap="wrap">
+                            <Selector
+                              label="발신자"
+                              isLabelHidden
+                              size="sm"
+                              options={senderChoices}
+                              value={currentSender}
+                              onChange={val => setCurrentSender(val)}
+                            />
+                            <Text type="supporting" color="secondary">
+                              발신자: {currentSender} · 잡담은 LLM 0회 침묵 ·
+                              새로고침해도 대화 유지
+                            </Text>
+                          </HStack>
                         ) : null
                       }
                     />
@@ -475,36 +928,42 @@ function MoimiConsole({
                   <ChatMessageList>
                     {isLoadingScenarios && (
                       <ChatSystemMessage>
-                        시나리오 목록을 불러오는 중입니다...
+                        모임 채팅방을 불러오는 중입니다...
                       </ChatSystemMessage>
                     )}
 
                     {activeScenario && (
                       <>
                         <ChatSystemMessage variant="divider">
-                          {activeScenario.scenario_id} · {activeScenario.room_id}
+                          {roomName} 대화 시작
                         </ChatSystemMessage>
 
                         {activeScenario.messages.map(msg => {
-                          const isOwner =
-                            msg.sender === activeScenario.user_profile.name;
+                          const isNotice = Boolean(msg.is_notice);
+                          const isOwner = !isNotice && msg.sender === currentSender;
                           return (
                             <ChatMessage
                               key={msg.id}
                               sender={isOwner ? 'user' : 'assistant'}
                               avatar={
                                 isOwner ? null : (
-                                  <Avatar name={msg.sender} size="sm" />
+                                  <Avatar
+                                    name={isNotice ? '모이미' : msg.sender}
+                                    size="sm"
+                                  />
                                 )
                               }>
                               <ChatMessageBubble
+                                variant={isNotice ? 'filled' : undefined}
                                 name={
                                   isOwner ? null : (
                                     <Text
                                       type="supporting"
                                       weight="semibold"
                                       color="secondary">
-                                      {msg.sender}
+                                      {isNotice
+                                        ? '모이미 공지 발송 완료'
+                                        : msg.sender}
                                     </Text>
                                   )
                                 }
@@ -516,6 +975,7 @@ function MoimiConsole({
                                         format="time"
                                       />
                                     }
+                                    status={isOwner ? 'delivered' : undefined}
                                   />
                                 }>
                                 {msg.text}
@@ -524,192 +984,274 @@ function MoimiConsole({
                           );
                         })}
 
-                        {activeScenario.events.map(ev => {
-                          if (
-                            ev.source !== 'chat' ||
-                            !ev.sender ||
-                            ev.sender === 'system'
-                          ) {
+                        {hasTriggeredPreset &&
+                          activeScenario.events.map(ev => {
+                            if (
+                              ev.source !== 'chat' ||
+                              !ev.sender ||
+                              ev.sender === 'system'
+                            ) {
+                              return (
+                                <ChatSystemMessage key={ev.event_id}>
+                                  [{ev.source.toUpperCase()} 감지] {ev.text}
+                                </ChatSystemMessage>
+                              );
+                            }
+                            const isOwner = ev.sender === currentSender;
                             return (
-                              <ChatSystemMessage key={ev.event_id}>
-                                [{ev.source.toUpperCase()}] {ev.text}
-                              </ChatSystemMessage>
-                            );
-                          }
-                          const isOwner =
-                            ev.sender === activeScenario.user_profile.name;
-                          return (
-                            <ChatMessage
-                              key={ev.event_id}
-                              sender={isOwner ? 'user' : 'assistant'}
-                              avatar={
-                                isOwner ? null : (
-                                  <Avatar name={ev.sender} size="sm" />
-                                )
-                              }>
-                              <ChatMessageBubble
-                                name={
+                              <ChatMessage
+                                key={ev.event_id}
+                                sender={isOwner ? 'user' : 'assistant'}
+                                avatar={
                                   isOwner ? null : (
-                                    <Text
-                                      type="supporting"
-                                      weight="semibold"
-                                      color="secondary">
-                                      {ev.sender}
-                                    </Text>
+                                    <Avatar name={ev.sender} size="sm" />
                                   )
-                                }
-                                metadata={
-                                  <ChatMessageMetadata
-                                    timestamp={
-                                      <Timestamp
-                                        value={ev.timestamp}
-                                        format="time"
-                                      />
-                                    }
-                                  />
                                 }>
-                                {ev.text}
-                              </ChatMessageBubble>
-                            </ChatMessage>
-                          );
-                        })}
-
-                        {liveMessages.map(msg => (
-                          <ChatMessage key={msg.id} sender="user">
-                            <ChatMessageBubble
-                              metadata={
-                                <ChatMessageMetadata
-                                  timestamp={
-                                    <Timestamp
-                                      value={msg.timestamp}
-                                      format="time"
-                                    />
+                                <ChatMessageBubble
+                                  name={
+                                    isOwner ? null : (
+                                      <Text
+                                        type="supporting"
+                                        weight="semibold"
+                                        color="secondary">
+                                        {ev.sender}
+                                      </Text>
+                                    )
                                   }
-                                  status="delivered"
-                                />
-                              }>
-                              {msg.text}
-                            </ChatMessageBubble>
-                          </ChatMessage>
-                        ))}
+                                  metadata={
+                                    <ChatMessageMetadata
+                                      timestamp={
+                                        <Timestamp
+                                          value={ev.timestamp}
+                                          format="time"
+                                        />
+                                      }
+                                    />
+                                  }>
+                                  {ev.text}
+                                </ChatMessageBubble>
+                              </ChatMessage>
+                            );
+                          })}
                       </>
                     )}
 
                     {isRunning && (
                       <ChatSystemMessage>
-                        6단 판단 관문 및 Deep Agent 실행 중...
+                        모이미가 상황을 확인하고 있습니다...
                       </ChatSystemMessage>
                     )}
 
                     {runResult && runResult.final_status === 'SILENT' && (
                       <ChatSystemMessage>
-                        침묵 유지 (LLM {runResult.llm_call_count}회) — Gate{' '}
-                        {lastGate?.gate_number ?? 1}{' '}
-                        {lastGate?.gate_name ?? 'PreFilter'}:{' '}
-                        {lastGate?.reason ?? '사전 차단됨'}
+                        모이미 침묵 유지 (LLM {runResult.llm_call_count}회) —{' '}
+                        {lastGate?.reason ?? '개입 불필요'}
                       </ChatSystemMessage>
                     )}
 
-                    {runResult && runResult.final_status !== 'SILENT' && (
+                    {runResult && runResult.final_status === 'DIGEST_READY' && (
                       <ChatMessage
                         sender="assistant"
                         avatar={<Avatar name="모이미" size="md" />}>
-                        {runResult.tool_calls.length > 0 && (
-                          <ChatToolCalls
-                            defaultIsExpanded
-                            calls={runResult.tool_calls.map((tc, idx) => ({
-                              key: `${tc.tool_name}-${idx}`,
-                              name: tc.tool_name,
-                              target: tc.result_summary,
-                              status: 'complete',
-                              node: tc.read_only ? 'read-only' : 'hitl-gated',
-                            }))}
-                          />
-                        )}
-
-                        <ChatMessageBubble
-                          variant="filled"
-                          name={
-                            <Text
-                              type="supporting"
-                              weight="semibold"
-                              color="secondary">
-                              모이미 퍼스널 에이전트 ({runResult.llm_mode_used})
-                            </Text>
-                          }>
+                        <ChatMessageBubble variant="filled">
                           <VStack gap={1}>
-                            <Text type="body" weight="semibold">
-                              {pkg?.headline ||
-                                '선제 대응 패키지 준비가 완료되었습니다.'}
+                            <Text type="label" weight="semibold">
+                              {pkg?.headline ??
+                                '정기 브리핑 큐에 적재되었습니다.'}
                             </Text>
-                            {pkg?.schedule_diff && (
-                              <Text type="supporting" color="secondary">
-                                일정 조정: {pkg.schedule_diff.before_summary} →{' '}
-                                {pkg.schedule_diff.after_summary}
-                              </Text>
-                            )}
-                            {pkg?.recommended_places &&
-                              pkg.recommended_places.length > 0 && (
-                                <Text type="supporting" color="secondary">
-                                  검증 대안 장소{' '}
-                                  {pkg.recommended_places.length}곳 준비됨
-                                </Text>
-                              )}
+                            <Text type="supporting" color="secondary">
+                              {pkg?.notice_draft}
+                            </Text>
                           </VStack>
-                        </ChatMessageBubble>
-
-                        <ChatMessageBubble
-                          variant="ghost"
-                          width="100%"
-                          metadata={
-                            <ChatMessageMetadata
-                              footer={
-                                <Text
-                                  type="supporting"
-                                  color="secondary"
-                                  hasTabularNumbers>
-                                  LLM {runResult.llm_call_count}회 · 검증{' '}
-                                  {runResult.verification_attempts}회
-                                </Text>
-                              }
-                            />
-                          }>
-                          <ClickableCard
-                            label="인스펙터에서 결과물 및 HITL 승인 제어 열기"
-                            onClick={() => openInspector('deliverables')}
-                            variant="muted"
-                            padding={3}
-                            maxWidth={440}>
-                            <HStack gap={3} vAlign="center" width="100%">
-                              <StackItem>
-                                <Badge
-                                  label={runResult.final_status}
-                                  variant={statusBadgeVariant(
-                                    runResult.final_status,
-                                  )}
-                                />
-                              </StackItem>
-                              <StackItem size="fill">
-                                <VStack gap={0}>
-                                  <Text type="label" weight="semibold">
-                                    인스펙터에서 HITL 검토 · 공지 초안 확인
-                                  </Text>
-                                  <Text type="supporting" color="secondary">
-                                    6단 관문 추적 및 승인/수정/거절
-                                  </Text>
-                                </VStack>
-                              </StackItem>
-                              <Icon
-                                icon={ChevronRightIcon}
-                                size="sm"
-                                color="secondary"
-                                xstyle={rtlStyles.mirror}
-                              />
-                            </HStack>
-                          </ClickableCard>
                         </ChatMessageBubble>
                       </ChatMessage>
                     )}
+
+                    {runResult &&
+                      runResult.final_status !== 'SILENT' &&
+                      runResult.final_status !== 'DIGEST_READY' && (
+                        <ChatMessage
+                          sender="assistant"
+                          avatar={<Avatar name="모이미" size="md" />}>
+                          {runResult.tool_calls.length > 0 && (
+                            <ChatToolCalls
+                              defaultIsExpanded={false}
+                              calls={runResult.tool_calls.map((tc, idx) => ({
+                                key: `${tc.tool_name}-${idx}`,
+                                name: tc.tool_name,
+                                target: tc.result_summary,
+                                status: 'complete',
+                                node: tc.read_only ? 'read-only' : 'hitl-gated',
+                              }))}
+                            />
+                          )}
+
+                          <ChatMessageBubble
+                            variant="filled"
+                            name={
+                              <Text
+                                type="supporting"
+                                weight="semibold"
+                                color="secondary">
+                                모이미 선제 비서 ({runResult.llm_mode_used})
+                              </Text>
+                            }>
+                            <VStack gap={2}>
+                              <Text type="body" weight="semibold">
+                                {pkg?.headline ||
+                                  '선제 대응 패키지 준비가 완료되었습니다.'}
+                              </Text>
+                              {pkg?.schedule_diff && (
+                                <Text type="supporting" color="secondary">
+                                  일정 변경: {pkg.schedule_diff.before_summary}{' '}
+                                  → {pkg.schedule_diff.after_summary}
+                                </Text>
+                              )}
+                              {pkg?.recommended_places &&
+                                pkg.recommended_places.length > 0 && (
+                                  <HStack gap={2} vAlign="center" wrap="wrap">
+                                    {pkg.recommended_places.map(place => (
+                                      <Token
+                                        key={place.name}
+                                        label={`${place.name} (${place.status} · ${place.travel_minutes}분)`}
+                                        size="sm"
+                                        color={placeTokenColor(place.status)}
+                                      />
+                                    ))}
+                                  </HStack>
+                                )}
+                            </VStack>
+                          </ChatMessageBubble>
+
+                          {runResult.final_status === 'PENDING_APPROVAL' && (
+                            <ChatMessageBubble variant="ghost" width="100%">
+                              <Card variant="blue" padding={3} maxWidth={480}>
+                                <VStack gap={2}>
+                                  <HStack
+                                    gap={2}
+                                    vAlign="center"
+                                    width="100%">
+                                    <StackItem size="fill">
+                                      <Text type="label" weight="semibold">
+                                        일정 변경 및 공지를 반영할까요?
+                                      </Text>
+                                    </StackItem>
+                                    <Badge
+                                      label="승인 대기"
+                                      variant="warning"
+                                    />
+                                  </HStack>
+                                  <Text type="supporting" color="secondary">
+                                    승인 전까지 캘린더와 단톡방 공지는 변경되지
+                                    않습니다.
+                                  </Text>
+                                  <TextInput
+                                    label="수정·거절 메모"
+                                    width="100%"
+                                    value={inlineHitlNote}
+                                    placeholder="예: 시끄러운 이자카야는 싫어요"
+                                    onChange={setInlineHitlNote}
+                                  />
+                                  <HStack gap={2} wrap="wrap">
+                                    <Button
+                                      label="승인 반영"
+                                      variant="primary"
+                                      size="sm"
+                                      icon={<Icon icon={CheckIcon} size="sm" />}
+                                      isLoading={isHitlSubmitting}
+                                      onClick={() =>
+                                        void handleHitlDecision(
+                                          'approve',
+                                          inlineHitlNote,
+                                        )
+                                      }
+                                    />
+                                    <Button
+                                      label="19:30 수정"
+                                      variant="secondary"
+                                      size="sm"
+                                      icon={
+                                        <Icon
+                                          icon={PencilSquareIcon}
+                                          size="sm"
+                                        />
+                                      }
+                                      isLoading={isHitlSubmitting}
+                                      onClick={() =>
+                                        void handleHitlDecision(
+                                          'edit',
+                                          inlineHitlNote,
+                                        )
+                                      }
+                                    />
+                                    <Button
+                                      label="거절 · 학습"
+                                      variant="destructive"
+                                      size="sm"
+                                      icon={
+                                        <Icon icon={NoSymbolIcon} size="sm" />
+                                      }
+                                      isLoading={isHitlSubmitting}
+                                      onClick={() =>
+                                        void handleHitlDecision(
+                                          'reject',
+                                          inlineHitlNote,
+                                        )
+                                      }
+                                    />
+                                  </HStack>
+                                </VStack>
+                              </Card>
+                            </ChatMessageBubble>
+                          )}
+
+                          <ChatMessageBubble
+                            variant="ghost"
+                            width="100%"
+                            metadata={
+                              <ChatMessageMetadata
+                                footer={
+                                  <Text
+                                    type="supporting"
+                                    color="secondary"
+                                    hasTabularNumbers>
+                                    LLM {runResult.llm_call_count}회 · 검증{' '}
+                                    {runResult.verification_attempts}회
+                                  </Text>
+                                }
+                              />
+                            }>
+                            <ClickableCard
+                              label="에이전트 검증 패널에서 6단 관문과 근거 보기"
+                              onClick={() => openInspector('deliverables')}
+                              variant="muted"
+                              padding={2}
+                              maxWidth={480}>
+                              <HStack gap={2} vAlign="center" width="100%">
+                                <StackItem>
+                                  <Badge
+                                    label={runResult.final_status}
+                                    variant={statusBadgeVariant(
+                                      runResult.final_status,
+                                    )}
+                                  />
+                                </StackItem>
+                                <StackItem size="fill">
+                                  <Text type="supporting" weight="medium">
+                                    공지 초안 · 원문 근거 · 6단 관문 상세 보기
+                                  </Text>
+                                </StackItem>
+                                <Icon
+                                  icon={ChevronRightIcon}
+                                  size="sm"
+                                  color="secondary"
+                                  xstyle={rtlStyles.mirror}
+                                />
+                              </HStack>
+                            </ClickableCard>
+                          </ChatMessageBubble>
+                        </ChatMessage>
+                      )}
                   </ChatMessageList>
                 </ChatLayout>
               </VStack>
@@ -722,7 +1264,7 @@ function MoimiConsole({
                     isReversed
                     pillPlacement="start"
                     hasDivider
-                    label="프로액티브 인스펙터 너비 조절"
+                    label="에이전트 검증 패널 너비 조절"
                     className="ai-chat-resize-handle"
                   />
                   <InspectorPanel
@@ -733,8 +1275,10 @@ function MoimiConsole({
                     abResult={abResult}
                     isHitlSubmitting={isHitlSubmitting}
                     isAbRunning={isAbRunning}
-                    onHitlDecision={handleHitlDecision}
-                    onRunAb={handleRunAb}
+                    onHitlDecision={(dec, note) =>
+                      void handleHitlDecision(dec, note)
+                    }
+                    onRunAb={() => void handleRunAb()}
                     onClose={() => setIsArtifactOpen(false)}
                     className="ai-chat-artifact-panel"
                     style={artifactPanelWidthVar(artifactResize.size)}
@@ -746,6 +1290,22 @@ function MoimiConsole({
         }
       />
 
+      <CreateRoomDialog
+        isOpen={isCreateRoomOpen}
+        isSubmitting={isCreatingRoom}
+        onOpenChange={setIsCreateRoomOpen}
+        onCreate={handleCreateRoom}
+      />
+
+      <FixedScheduleDialog
+        isOpen={isFixedScheduleOpen}
+        schedules={activeScenario?.user_profile.fixed_schedules ?? []}
+        isSubmitting={isUpdatingSchedule}
+        onOpenChange={setIsFixedScheduleOpen}
+        onAdd={handleAddFixedSchedule}
+        onDelete={handleDeleteFixedSchedule}
+      />
+
       <Dialog
         isOpen={isArtifactDialogOpen}
         onOpenChange={setIsArtifactDialogOpen}
@@ -754,8 +1314,8 @@ function MoimiConsole({
         <Layout
           header={
             <DialogHeader
-              title="프로액티브 인스펙터"
-              subtitle={activeScenario?.scenario_id ?? '결과물 · HITL'}
+              title="에이전트 검증 패널"
+              subtitle={activeScenario?.room_name ?? '결과물 · HITL'}
               hasDivider
               onOpenChange={setIsArtifactDialogOpen}
             />
@@ -770,8 +1330,10 @@ function MoimiConsole({
                 abResult={abResult}
                 isHitlSubmitting={isHitlSubmitting}
                 isAbRunning={isAbRunning}
-                onHitlDecision={handleHitlDecision}
-                onRunAb={handleRunAb}
+                onHitlDecision={(dec, note) =>
+                  void handleHitlDecision(dec, note)
+                }
+                onRunAb={() => void handleRunAb()}
               />
             </LayoutContent>
           }

@@ -18,6 +18,10 @@ build/
 runs/*.db
 runs/*.sqlite*
 runs/live/
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.sqlite*
 
 # OS / IDE
 .DS_Store

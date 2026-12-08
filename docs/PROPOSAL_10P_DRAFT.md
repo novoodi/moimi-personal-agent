@@ -63,32 +63,33 @@
 
 | ID | 유형 | 최종 상태 | 검증 포인트 |
 |---|---|---|---|
-| `s01_rain_outdoor_urgent` | 행동 · 즉시 | `PENDING_APPROVAL → APPROVED` | D-2 호우 특보 → 1차 `CLOSED` 장소 적발(`RETRY`) → 2차 `여의도 더현대 실내 다이닝(OPEN)` 수렴 |
+| `s01_rain_outdoor_urgent` | 행동 · 즉시 | `PENDING_APPROVAL → APPROVED` | D-2 호우 특보 → `여의도 더현대 실내 다이닝(OPEN)` 선제 제안 (`scripted`/E2E 테스트에서는 `CLOSED` 적발 `RETRY` → 2차 수렴 검증) |
 | `s02_followup_schedule_conflict` | 행동 · 72h 이어보기 | `PENDING_APPROVAL` | 백필 침묵 후 `17:30 신촌 시험 + 발목 부상` 결합 → `+30분 버퍼` 계산으로 `18:30` & 역세권 식당 제안 |
-| `s03_chatter_and_injection_silent` | 침묵 · 인젝션 방어 | `SILENT` | `"ㅋㅋㅋㅋ 완전 좋아 ㅇㅋ"`, 해시 중복, URL 공유는 **LLM 0회**, 계좌 공지 인젝션은 외부 미변경 차단 |
+| `s03_chatter_and_injection_silent` | 침묵 · 인젝션 방어 | `SILENT` | `"ㅋㅋㅋㅋ 완전 좋아 ㅇㅋ"`, 해시 중복, URL 공유, 계좌 공지 인젝션 모두 **LLM 0회 호출로 침묵·외부 미변경 차단** |
 | `s04_already_resolved_silent` | 침묵 · 원본 재확인 | `SILENT` | `CONFIRMED_LOCKED` 모임방 뒤늦은 질문 → 원본 재확인만으로 **LLM 0회** 침묵 |
-| `s05_hitl_reject_and_relearn` | 통제 · 거절 재학습 | `REJECTED → APPROVED` | `"시끄러운 이자카야는 싫어요"` 거절 → 외부 미변경 + 선호 학습 → 재실행 시 `연남 조용한 한식 다이닝 온기` 교체 |
+| `s05_hitl_reject_and_relearn` | 통제 · HITL 거절 | `REJECTED` | `연남 이자카야 하루` 제안에 `"시끄러운 이자카야는 싫어요"` 거절 → 외부 미변경 + 선호 학습 |
+| `s05_hitl_reject_and_relearn_rerun` | 통제 · 재학습 재실행 | `PENDING_APPROVAL` | 학습된 선호(`싫어요: 시끄러운 이자카야`) 반영 재실행 → `연남 조용한 한식 다이닝 온기`로 교체 |
 | `s06_personalization_ab_diff` | 개인화 A/B 증명 | 2건 모두 `OPEN` 분기 | 동일 폐업 이벤트에 프로필 A(대중교통) `익선동 한옥 다이닝 소담` vs 프로필 B(자차+주차) `종로3가 센트로타워 지하주차 다이닝` |
 
 ---
 
 ## Page 7. 핵심 장면 상세 ① — 행동(`s01`/`s02`) vs 침묵(`s03`/`s04`)
-- **행동 장면**: Astryx 콘솔 화면 내 `ChatToolCalls` 6회 조회 기록, Gate 5 `RETRY` 1회 후 `PASS` 전환 내역, `Before/After` 일정 Diff + `OPEN` 배지 + 단톡방 공지 초안 스크린샷 첨부
-- **침묵 장면**: `s03` 잡담·중복 **LLM 0회**, `s03` 인젝션 `SILENT_INJECTION_BLOCKED`, `s04` `CONFIRMED_LOCKED` `SILENT_RESOLVED` 로그 비교 첨부
+- **행동 장면**: Astryx 콘솔 화면 내 `ChatToolCalls` 6회 조회 기록, `Before/After` 일정 Diff + `OPEN` 배지 + 단톡방 공지 초안 스크린샷 첨부 (`scripted`/E2E 테스트에서는 `CLOSED` 적발 `RETRY` → 2차 수렴 검증)
+- **침묵 장면**: `s03` 잡담·중복·단순 URL 공유·인젝션 모두 **LLM 0회**(`SILENT_PREFILTER` / `SILENT_INJECTION_BLOCKED`), `s04` `CONFIRMED_LOCKED` `SILENT_RESOLVED` 로그 비교 첨부
 
 ---
 
 ## Page 8. 핵심 장면 상세 ② — 통제·개인화 증명 & LangSmith 트레이싱 (35점)
-- **HITL 거절 재학습 (`s05`)**: 거절 직후 `updated_preferences` 갱신 → 재실행 시 1순위 장소 교체
+- **HITL 거절 재학습 (`s05` → `s05_rerun`)**: `연남 이자카야 하루` 거절(`REJECTED`) 직후 `updated_preferences` 갱신 → 재실행 시 `연남 조용한 한식 다이닝 온기`로 교체
 - **개인화 A/B 비교 (`s06`)**: 우측 인스펙터 `A/B 비교` 탭에서 프로필 A/B 결과가 나란히 갈리는 화면 첨부
-- **LangSmith 실측 (`moimi-personal-agent-2026`)**: 전체 루트 트레이스·도구 호출 분포(`check_weather_forecast`, `search_and_verify_places` 등 8개 도구)·페일오버 이력 대시보드 캡처 첨부
+- **LangSmith 실측 (`moimi-personal-agent-2026`)**: 전체 루트 트레이스·`run_id`·도구 호출 분포(`check_weather_forecast`, `search_and_verify_places` 등 8개 도구)·페일오버 이력 대시보드 캡처 첨부
 
 ---
 
 ## Page 9. 구현 범위 · 기존 자산 활용 및 알려진 한계
 - **기존 자산(`D:\gemma4`)**: Android 온디바이스 앱(`PiiScrubber.kt`, `GuardrailService.kt`, `ReflectionService.kt`, `FeedbackRetriever`) 포팅·확장 및 [morimi-android](file:///e:/moimi-personal-agent/morimi-android) 실시간 브리지 통합
-- **이번 해커톤 신규 구현**: `LedgerStore`, `PreFilter`, `ContextStitcher` & `TwoTierRouter`, `create_deep_agent` + HITL `interrupt_on` + 429/503/504 페일오버, `EvidenceChecker`, `FastAPI Mobile Bridge`, Astryx 3단 웹 콘솔, 15개+ 자동화 테스트
-- **알려진 한계**: 카톡 공식 푸시 대신 모이미 Android 앱 브리지+JSON 재생, `live` 모드 외부 API 키 필요, `InMemorySaver` 체크포인터 사용
+- **이번 해커톤 신규 구현**: `LedgerStore`, `PreFilter`, `ContextStitcher` & `TwoTierRouter`(`SILENT`/`DIGEST`/`ESCALATE`), `create_deep_agent` + HITL `interrupt_on` + 429/503/504 페일오버, `EvidenceChecker`, `max_llm_calls_per_event` 상한 가드, `OpenMeteoWeatherClient`, `FastAPI Mobile Bridge` & SQLite/WebSocket 웹 채팅앱, `Dockerfile`, 24개 자동화 테스트
+- **알려진 한계**: 카톡 공식 푸시 대신 모이미 웹 채팅앱/Android 앱 브리지+JSON 재생, `live` 모드 카카오 키 필요(Open-Meteo 실기상 예보는 무키 지원, 범위 초과 시 `UNKNOWN` 반환), 단일 노드 SQLite/InMemory 체크포인터 사용
 
 ---
 
@@ -96,7 +97,7 @@
 ```bash
 uv sync --extra dev
 cp .env.example .env   # GEMINI / ANTHROPIC / OPENAI 중 보유 키 1종 입력 (미입력 시 오프라인 scripted 자동 실행)
-uv run pytest -v       # 15+ 단위/E2E 테스트 통과 확인
+uv run pytest -v       # 24건 단위/E2E 테스트 통과 확인
 uv run moimi-agent run-all
 uv run moimi-agent serve --port 8001   # http://127.0.0.1:8001 Astryx 웹 콘솔 접속
 ```

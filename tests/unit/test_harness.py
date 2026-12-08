@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import json
+
+from moimi_agent.agent.tools import build_tools
+from moimi_agent.agent.workspace import ScenarioWorkspace
+from moimi_agent.config import Settings
 from moimi_agent.gates.schemas import Citation, FixedSchedule, PlaceCandidate, PreparedPackage, ScheduleDiff, UserProfile
 from moimi_agent.harness.evidence_checker import EvidenceChecker
 from moimi_agent.harness.guardrail import GuardrailService
 from moimi_agent.harness.reflection import ReflectionService
 from moimi_agent.harness.review_rag import ReviewRetriever
+from moimi_agent.harness.weather_client import OpenMeteoWeatherClient
 
 
 def test_guardrail_three_state_no_fail_open() -> None:
@@ -123,3 +129,59 @@ def test_review_retriever_ranks_relevant_review_first() -> None:
     hits = ReviewRetriever.search("익선동 자차 주차", reviews, top_k=2)
     assert hits
     assert hits[0]["review_id"] == "r2"
+
+
+def test_check_weather_forecast_no_fake_live_stub(monkeypatch) -> None:
+    monkeypatch.setattr(OpenMeteoWeatherClient, "fetch_daily", classmethod(lambda cls, city, date: None))
+    ws = ScenarioWorkspace.from_scenario_dict(
+        {
+            "scenario_id": "test_weather",
+            "title": "weather",
+            "room_id": "r1",
+            "user_profile": {"user_id": "u1", "name": "김정현", "goal": "test"},
+            "weather_data": {},
+            "events": [],
+        }
+    )
+    live_settings = Settings(data_source_mode="live", weather_api_key="dummy-key")
+    read_tools, _ = build_tools(ws, live_settings)
+    weather_tool = next(t for t in read_tools if t.name == "check_weather_forecast")
+    payload = json.loads(weather_tool.invoke({"city": "서울", "date": "2026-12-20"}))
+    assert payload["condition"] == "UNKNOWN"
+    assert payload["rain_prob"] is None
+
+
+def test_open_meteo_client_parses_daily_forecast_and_handles_errors(monkeypatch) -> None:
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    monkeypatch.setattr(
+        "moimi_agent.harness.weather_client.httpx.get",
+        lambda *args, **kwargs: _FakeResp(
+            200,
+            {
+                "daily": {
+                    "weather_code": [65],
+                    "precipitation_probability_max": [85],
+                    "temperature_2m_max": [7.2],
+                    "temperature_2m_min": [1.5],
+                }
+            },
+        ),
+    )
+    ok = OpenMeteoWeatherClient.fetch_daily("여의도 한강공원", "2026-12-08")
+    assert ok is not None
+    assert ok["condition"] == "호우"
+    assert ok["rain_prob"] == 85
+    assert "서울 여의도" in ok["summary"]
+
+    monkeypatch.setattr(
+        "moimi_agent.harness.weather_client.httpx.get",
+        lambda *args, **kwargs: _FakeResp(500, {}),
+    )
+    assert OpenMeteoWeatherClient.fetch_daily("서울", "2026-12-08") is None

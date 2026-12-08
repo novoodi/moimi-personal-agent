@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import copy
+from dataclasses import replace
+
 from fastapi.testclient import TestClient
 
 from moimi_agent.agent.orchestrator import MoimiProactiveOrchestrator
-from moimi_agent.cli import load_scenario
+from moimi_agent.cli import load_scenario, main as cli_main
 from moimi_agent.config import load_settings
 from moimi_agent.gates.schemas import UserProfile
 from moimi_agent.web.app import app
@@ -47,6 +50,7 @@ def test_s03_chatter_and_injection_stays_silent() -> None:
     res = orch.run_scenario(sc, llm_mode_override="scripted")
 
     assert res.final_status == "SILENT"
+    assert res.llm_call_count == 0
     assert res.external_state_mutated is False
     assert any("SILENT_PREFILTER" in g.reason for g in res.gates)
     assert any("SILENT_INJECTION_BLOCKED" in g.reason for g in res.gates)
@@ -108,3 +112,247 @@ def test_s06_personalization_ab_diff_and_fastapi_console() -> None:
     assert r_hitl.status_code == 200
     assert r_hitl.json()["final_status"] == "EDITED"
     assert r_hitl.json()["external_state_mutated"] is True
+
+
+def test_digest_route_returns_digest_ready_without_mutation() -> None:
+    orch = MoimiProactiveOrchestrator(load_settings())
+    sc = copy.deepcopy(load_scenario("s04_already_resolved_silent"))
+    sc["room_state"] = {"status": "OPEN"}
+    sc["events"][0]["text"] = "다음 주 모임 참고용 맛집 후보 공유드려요"
+    sc["events"][0]["metadata"] = {"digest_only": True}
+
+    res = orch.run_scenario(sc, llm_mode_override="scripted")
+    assert res.final_status == "DIGEST_READY"
+    assert res.external_state_mutated is False
+    assert res.prepared_package is not None
+    assert res.prepared_package.urgency == "DIGEST"
+    assert res.prepared_package.citations
+
+
+def test_max_llm_calls_budget_cap_blocks_safely() -> None:
+    capped_settings = replace(load_settings(), max_llm_calls_per_event=1)
+    orch = MoimiProactiveOrchestrator(capped_settings)
+    sc = load_scenario("s01_rain_outdoor_urgent")
+
+    res = orch.run_scenario(sc, llm_mode_override="scripted")
+    assert res.final_status == "SILENT"
+    assert res.external_state_mutated is False
+    assert any("SILENT_BUDGET_CAP" in g.reason for g in res.gates)
+
+
+def test_cli_llm_choices_accepts_all_providers(monkeypatch) -> None:
+    import sys
+
+    called: list[str] = []
+
+    def _fake_ab(sc_id: str) -> dict:
+        called.append(sc_id)
+        return load_scenario(sc_id)
+
+    monkeypatch.setattr("moimi_agent.cli.load_scenario", _fake_ab)
+    # Run ab-test with scripted via patched run_scenario to verify parser accepts anthropic/openai too
+    monkeypatch.setattr(
+        MoimiProactiveOrchestrator,
+        "run_scenario",
+        lambda self, sc, llm_mode_override=None, profile_override=None: type(
+            "R", (), {"prepared_package": None}
+        )(),
+    )
+    for provider in ("anthropic", "openai", "gemini", "scripted", "auto"):
+        monkeypatch.setattr(sys, "argv", ["moimi-agent", "ab-test", "--llm", provider])
+        assert cli_main(["ab-test", "--llm", provider]) == 0
+
+
+def test_web_chat_send_stateful_silence_duplicate_and_proactive_hitl() -> None:
+    client = TestClient(app)
+
+    # 1) Scenarios expose friendly chat room metadata
+    resp_list = client.get("/api/scenarios")
+    assert resp_list.status_code == 200
+    first_room = resp_list.json()[0]
+    assert first_room["room_name"] == "여의도 한강 피크닉 방"
+    assert first_room["short_tag"] == "s01"
+    assert first_room["trigger_label"]
+    assert first_room["participants"]
+
+    # Reset room before testing stateful chat flow
+    r_reset = client.post("/api/chat/reset/s01_rain_outdoor_urgent")
+    assert r_reset.status_code == 200
+
+    # 2) Chatter stays SILENT with 0 LLM calls
+    r_chat_silent = client.post(
+        "/api/chat/send",
+        json={
+            "scenario_id": "s01_rain_outdoor_urgent",
+            "text": "ㅋㅋㅋㅋ 완전 좋아",
+            "llm_mode": "scripted",
+        },
+    )
+    assert r_chat_silent.status_code == 200
+    assert r_chat_silent.json()["final_status"] == "SILENT"
+    assert r_chat_silent.json()["llm_call_count"] == 0
+
+    # 3) Actionable message escalates -> PENDING_APPROVAL, then duplicate message stays SILENT_UNCHANGED
+    r_chat_action = client.post(
+        "/api/chat/send",
+        json={
+            "scenario_id": "s01_rain_outdoor_urgent",
+            "text": "비 와서 실내로 옮겨야 할 듯",
+            "llm_mode": "scripted",
+        },
+    )
+    assert r_chat_action.status_code == 200
+    action_data = r_chat_action.json()
+    assert action_data["final_status"] == "PENDING_APPROVAL"
+    assert action_data["external_state_mutated"] is False
+
+    r_chat_dup = client.post(
+        "/api/chat/send",
+        json={
+            "scenario_id": "s01_rain_outdoor_urgent",
+            "text": "비 와서 실내로 옮겨야 할 듯",
+            "llm_mode": "scripted",
+        },
+    )
+    assert r_chat_dup.status_code == 200
+    assert r_chat_dup.json()["final_status"] == "SILENT"
+    assert any("SILENT_UNCHANGED" in g["reason"] for g in r_chat_dup.json()["gates"])
+
+    # 4) Approve HITL action -> APPROVED & external_state_mutated=True
+    r_hitl = client.post(
+        "/api/hitl",
+        json={"run_id": action_data["run_id"], "decision": "approve"},
+    )
+    assert r_hitl.status_code == 200
+    assert r_hitl.json()["final_status"] == "APPROVED"
+    assert r_hitl.json()["external_state_mutated"] is True
+
+    # Clean up room ledger
+    assert client.post("/api/chat/reset/s01_rain_outdoor_urgent").status_code == 200
+
+
+def test_persistent_rooms_crud_fixed_schedule_and_websocket() -> None:
+    client = TestClient(app)
+
+    # 1) Create custom room
+    r_create = client.post(
+        "/api/rooms",
+        json={
+            "room_name": "성수 브런치 테스트방",
+            "participants": ["김정현", "박서준"],
+            "meeting_title": "성수 주말 브런치",
+            "meeting_date": "2026-12-12",
+            "start_time": "18:00",
+            "end_time": "20:00",
+            "location": "성수역",
+        },
+    )
+    assert r_create.status_code == 200
+    created = r_create.json()
+    room_key = created["room_key"]
+    assert room_key.startswith("custom_")
+    assert created["is_preset"] is False
+
+    try:
+        # 2) Persist profile + fixed schedule
+        r_prof = client.put(
+            f"/api/rooms/{room_key}/profile",
+            json={
+                "preferences": ["좋아요: 역세권 실내", "싫어요: 웨이팅"],
+                "max_travel_minutes": 25,
+                "transport_mode": "transit",
+            },
+        )
+        assert r_prof.status_code == 200
+        assert r_prof.json()["max_travel_minutes"] == 25
+
+        r_fs = client.post(
+            f"/api/rooms/{room_key}/fixed-schedules",
+            json={
+                "title": "신촌 시험",
+                "date": "2026-12-12",
+                "start_time": "15:00",
+                "end_time": "17:30",
+                "location": "신촌",
+            },
+        )
+        assert r_fs.status_code == 200
+        fs_list = r_fs.json()["fixed_schedules"]
+        assert len(fs_list) == 1
+        fs_id = fs_list[0]["event_id"]
+
+        # 3) Connect WebSocket and verify presence + live room_updated broadcast on chat send
+        with client.websocket_connect(f"/ws/rooms/{room_key}?user=박서준") as ws:
+            presence_msg = ws.receive_json()
+            assert presence_msg["type"] == "presence"
+            assert presence_msg["online_count"] >= 1
+            assert "박서준" in presence_msg["online_users"]
+
+            r_chat = client.post(
+                "/api/chat/send",
+                json={
+                    "scenario_id": room_key,
+                    "sender": "김정현",
+                    "text": "비 와서 실내로 옮기고 시험 끝나고 18:30으로 조정하자",
+                    "llm_mode": "scripted",
+                },
+            )
+            assert r_chat.status_code == 200
+            assert r_chat.json()["final_status"] == "PENDING_APPROVAL"
+
+            broadcast_msg = ws.receive_json()
+            assert broadcast_msg["type"] == "room_updated"
+            assert broadcast_msg["room_key"] == room_key
+            assert len(broadcast_msg["room"]["messages"]) == 2
+            assert broadcast_msg["room"]["latest_run"]["final_status"] == "PENDING_APPROVAL"
+
+        # 4) Verify persisted state via GET /api/rooms & delete fixed schedule
+        r_rooms = client.get("/api/rooms")
+        assert r_rooms.status_code == 200
+        room_match = next(r for r in r_rooms.json() if r["room_key"] == room_key)
+        assert len(room_match["messages"]) == 2
+        assert room_match["user_profile"]["max_travel_minutes"] == 25
+
+        r_del_fs = client.delete(f"/api/rooms/{room_key}/fixed-schedules/{fs_id}")
+        assert r_del_fs.status_code == 200
+        assert r_del_fs.json()["fixed_schedules"] == []
+    finally:
+        r_del = client.delete(f"/api/rooms/{room_key}")
+        assert r_del.status_code == 200
+
+
+def test_health_and_live_weather_check_endpoint(monkeypatch) -> None:
+    from moimi_agent.harness.weather_client import OpenMeteoWeatherClient
+
+    client = TestClient(app)
+    r_health = client.get("/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["status"] == "ok"
+
+    monkeypatch.setattr(
+        OpenMeteoWeatherClient,
+        "fetch_daily",
+        classmethod(
+            lambda cls, city, date: {
+                "source_id": f"weather:openmeteo:{date}",
+                "provider": "open-meteo",
+                "city": "서울 여의도",
+                "date": date,
+                "condition": "호우",
+                "rain_prob": 85,
+                "temp_min": 2.0,
+                "temp_max": 6.0,
+                "summary": f"서울 여의도 {date} 호우 (강수확률 85%, 2~6°C)",
+            }
+        ),
+    )
+
+    r_live = client.post(
+        "/api/rooms/s01_rain_outdoor_urgent/live-check",
+        json={"llm_mode": "scripted"},
+    )
+    assert r_live.status_code == 200
+    body = r_live.json()
+    assert body["weather"]["condition"] == "호우"
+    assert body["run_result"]["final_status"] == "PENDING_APPROVAL"
+    assert client.post("/api/chat/reset/s01_rain_outdoor_urgent").status_code == 200

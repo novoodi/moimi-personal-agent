@@ -1,10 +1,10 @@
 {
-  "run_id": "run_s06_personalization_ab_diff_e39f34c1",
+  "run_id": "run_s06_personalization_ab_diff_aaf2772d",
   "scenario_id": "s06_personalization_ab_diff",
   "scenario_title": "개인화 A/B 증명 — 동일 폐업 이벤트에 대해 이동수단·선호·후기에 따른 다른 추천",
   "llm_mode_used": "gemini",
   "router_model": "google_genai:gemini-3.5-flash-lite",
-  "deep_agent_model": "google_genai:gemini-3.5-flash-lite",
+  "deep_agent_model": "google_genai:gemini-3.5-flash-lite (failover)",
   "llm_call_count": 3,
   "gates": [
     {
@@ -37,7 +37,7 @@
       "gate_number": 3,
       "gate_name": "72시간 이어보기 · 2단 LLM 라우터",
       "status": "ESCALATE",
-      "reason": "예약했던 장소가 폐업하여 대체 장소 물색 등 적극적인 계획 변경이 필요합니다.",
+      "reason": "장소 폐업 이벤트가 발생하여 대체 장소 물색 등 적극적인 일정을 조정해야 합니다.",
       "llm_called": true,
       "details": {
         "route": "ESCALATE_DEEP_AGENT",
@@ -58,7 +58,8 @@
           "search_past_reviews",
           "check_weather_forecast",
           "search_and_verify_places"
-        ]
+        ],
+        "langsmith_run_id": "01a2549f-1766-710f-ab77-ccddbc743fea"
       }
     },
     {
@@ -105,8 +106,8 @@
     {
       "tool_name": "read_calendar_events",
       "args": {
-        "date_from": "2026-12-06",
-        "date_to": "2026-12-07"
+        "date_from": "2026-12-01",
+        "date_to": "2026-12-10"
       },
       "result_summary": "모임일정 1건, 고정일정 0건",
       "read_only": true
@@ -123,7 +124,7 @@
       "tool_name": "search_past_reviews",
       "args": {
         "query": "익선동 한옥 다이닝 조용한",
-        "top_k": 5
+        "top_k": 3
       },
       "result_summary": "관련 후기 1건 검색",
       "read_only": true
@@ -131,7 +132,7 @@
     {
       "tool_name": "check_weather_forecast",
       "args": {
-        "city": "Seoul",
+        "city": "서울",
         "date": "2026-12-06"
       },
       "result_summary": "2026-12-06 UNKNOWN (강수확률=None%)",
@@ -140,8 +141,8 @@
     {
       "tool_name": "search_and_verify_places",
       "args": {
-        "query": "익선동 한옥 다이닝",
-        "city": "Seoul"
+        "query": "익선동 한옥",
+        "city": "서울"
       },
       "result_summary": "장소 후보 2건 검증 완료",
       "read_only": true
@@ -179,7 +180,7 @@
         "address": "서울 종로구 익선동 166"
       }
     ],
-    "notice_draft": "[공지] 예약했던 익선동 옛집이 영업 종료되어, 조용하고 아늑한 분위기의 '익선동 한옥 다이닝 소담'으로 장소를 변경합니다! 일요일 12:30에 만나요~",
+    "notice_draft": "[공지] 기존 예약 장소인 '익선동 옛집'이 영업 종료되어, 대중교통 이용과 조용한 분위기에 맞추어 '익선동 한옥 다이닝 소담'으로 장소가 변경되었습니다! 일시: 12월 13일 12:30 - 14:30",
     "citations": [
       {
         "source_id": "ev_s06_closure",
@@ -198,12 +199,12 @@
     {
       "tool_name": "commit_calendar_change",
       "args": {
-        "event_id": "cal_ikseon_06",
-        "new_end": "14:30",
+        "summary": "주말 종로 점심 모임",
+        "new_date": "2026-12-13",
         "new_location": "익선동 한옥 다이닝 소담",
         "new_start": "12:30",
-        "summary": "주말 종로 점심 모임",
-        "new_date": "2026-12-13"
+        "new_end": "14:30",
+        "event_id": "cal_ikseon_06"
       },
       "allowed_decisions": [
         "approve",
@@ -214,8 +215,8 @@
     {
       "tool_name": "finalize_group_notice",
       "args": {
-        "notice_text": "[공지] 예약했던 익선동 옛집이 영업 종료되어, 조용하고 아늑한 분위기의 '익선동 한옥 다이닝 소담'으로 장소를 변경합니다! 일요일 12:30에 만나요~",
-        "room_id": "room_ikseon_06"
+        "room_id": "room_ikseon_06",
+        "notice_text": "[공지] 기존 예약 장소인 '익선동 옛집'이 영업 종료되어, 대중교통 이용과 조용한 분위기에 맞추어 '익선동 한옥 다이닝 소담'으로 장소가 변경되었습니다! 일시: 12월 13일 12:30 - 14:30"
       },
       "allowed_decisions": [
         "approve",
@@ -229,6 +230,6 @@
     "좋아요: 조용한 한옥",
     "싫어요: 대형 복합몰"
   ],
-  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026)",
+  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026, run_id: 01a2549f-1766-710f-ab77-ccddbc743fea)",
   "error": null
 }

@@ -86,10 +86,15 @@ class TwoTierRouter:
                 gate_name="72시간 이어보기 · 2단 LLM 라우터",
                 status="SILENT",
                 reason="SILENT_INJECTION_BLOCKED: 원문 속 비신뢰 지시문(Prompt Injection)만 포함되어 개입을 차단합니다.",
-                llm_called=llm_mode != "scripted",
+                llm_called=False,
                 details={"injection_detected": True, "route": "SILENT"},
             )
             return RouterResult(trace=trace, route="SILENT", stitched_context=stitched, model_used=low_model)
+
+        is_digest_hint = bool(
+            event.metadata.get("digest_only") is True
+            or str(event.metadata.get("urgency", "")).upper() == "DIGEST"
+        )
 
         if llm_mode != "scripted":
             from langchain.chat_models import init_chat_model
@@ -128,6 +133,9 @@ class TwoTierRouter:
                 if has_trigger:
                     route_val = "ESCALATE_DEEP_AGENT"
                     reason_val = f"일정/날씨/장소/제약 변화 감지(source={event.source}, router failover) → Deep Agent 승격"
+                elif is_digest_hint:
+                    route_val = "DIGEST"
+                    reason_val = "비긴급 참고 사안 감지(router failover) → 정기 브리핑(DIGEST) 적재"
                 else:
                     route_val = "SILENT"
                     reason_val = "개입이 필요한 일정·환경 변화 없음 (router failover) → 침묵"
@@ -141,6 +149,9 @@ class TwoTierRouter:
             if has_trigger:
                 route_val = "ESCALATE_DEEP_AGENT"
                 reason_val = f"일정/날씨/장소/제약 변화 감지(source={event.source}) → Deep Agent 승격"
+            elif is_digest_hint:
+                route_val = "DIGEST"
+                reason_val = "비긴급 참고 사안 감지 → 정기 브리핑(DIGEST) 적재"
             else:
                 route_val = "SILENT"
                 reason_val = "개입이 필요한 일정·환경 변화 없음 → 침묵"

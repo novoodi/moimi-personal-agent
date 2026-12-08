@@ -42,14 +42,19 @@ def write_golden_report(results: list[ScenarioRunResult], out_path: Path | None 
         "",
         f"- 총 시나리오 수: **{len(results)}건** (행동 · 침묵 · 거절/선호재학습 · 개인화 A/B 포함)",
         "",
-        "| ID | 시나리오명 | 최종 상태 | LLM 호출 | 검증 재시도 | 외부 상태 변경 | 핵심 판정 근거 |",
+        "| ID | 시나리오명 | 최종 상태 | LLM 호출 | 검증 시도(재시도) | 외부 상태 변경 | 핵심 판정 근거 |",
         "|---|---|---|---:|---:|---|---|",
     ]
     for r in results:
         last_reason = r.gates[-1].reason if r.gates else "-"
+        attempts_label = (
+            f"{r.verification_attempts}회 (재시도 {max(0, r.verification_attempts - 1)}회)"
+            if r.verification_attempts > 0
+            else "0회"
+        )
         lines.append(
             f"| `{r.scenario_id}` | {r.scenario_title} | **{r.final_status}** | "
-            f"{r.llm_call_count}회 ({r.llm_mode_used}) | {r.verification_attempts}회 | "
+            f"{r.llm_call_count}회 ({r.llm_mode_used}) | {attempts_label} | "
             f"{'변경됨' if r.external_state_mutated else '미변경(안전)'} | {last_reason} |"
         )
 
@@ -58,6 +63,8 @@ def write_golden_report(results: list[ScenarioRunResult], out_path: Path | None 
     for r in results:
         lines.append(f"## {r.scenario_id} — {r.scenario_title}")
         lines.append(f"- **최종 상태**: `{r.final_status}` | **모드**: `{r.llm_mode_used}` | **외부 상태 변경**: `{r.external_state_mutated}`")
+        if r.langsmith_run_url:
+            lines.append(f"- **LangSmith 트레이스**: `{r.langsmith_run_url}`")
         lines.append("- **관문 통과 추적**:")
         for g in r.gates:
             lines.append(f"  - Gate {g.gate_number} ({g.gate_name}): **`{g.status}`** (LLM={g.llm_called}) — {g.reason}")

@@ -239,10 +239,11 @@ export function InspectorPanel({
             <Icon icon={ShieldCheckIcon} size="sm" color="secondary" />
             <VStack gap={0}>
               <Text type="label" weight="semibold">
-                프로액티브 인스펙터
+                에이전트 검증 패널
               </Text>
               <Text type="supporting" color="secondary" maxLines={1}>
-                {activeScenario?.scenario_id ?? '시나리오 선택 대기'}
+                6단 관문 · HITL · A/B 비교 (
+                {activeScenario?.short_tag ?? '대기'})
               </Text>
             </VStack>
           </HStack>
@@ -321,22 +322,32 @@ export function InspectorPanel({
             ) : (
               <VStack gap={4}>
                 <Card variant="muted" padding={3}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Badge
-                      label={runResult.final_status}
-                      variant={finalStatusVariant(runResult.final_status)}
-                    />
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      LLM {runResult.llm_call_count}회 ({runResult.llm_mode_used}
-                      )
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      · 외부 상태:{' '}
-                      {runResult.external_state_mutated
-                        ? '반영 완료'
-                        : '미변경(안전)'}
-                    </Text>
-                  </HStack>
+                  <VStack gap={1}>
+                    <HStack gap={2} vAlign="center" wrap="wrap">
+                      <Badge
+                        label={runResult.final_status}
+                        variant={finalStatusVariant(runResult.final_status)}
+                      />
+                      <Text
+                        type="supporting"
+                        color="secondary"
+                        hasTabularNumbers>
+                        LLM {runResult.llm_call_count}회 (
+                        {runResult.llm_mode_used})
+                      </Text>
+                      <Text type="supporting" color="secondary">
+                        · 외부 상태:{' '}
+                        {runResult.external_state_mutated
+                          ? '반영 완료'
+                          : '미변경(안전)'}
+                      </Text>
+                    </HStack>
+                    {runResult.langsmith_run_url && (
+                      <Text type="supporting" color="secondary">
+                        LangSmith: {runResult.langsmith_run_url}
+                      </Text>
+                    )}
+                  </VStack>
                 </Card>
 
                 {!pkg || !pkg.should_speak ? (
@@ -481,9 +492,9 @@ export function InspectorPanel({
                 시나리오를 실행하면 Gate 1~6 판단 로그가 순서대로 표시됩니다.
               </Text>
             ) : (
-              runResult.gates.map(gate => (
+              runResult.gates.map((gate, idx) => (
                 <Card
-                  key={`${gate.gate_number}-${gate.gate_name}`}
+                  key={`${gate.gate_number}-${gate.status}-${idx}`}
                   variant="default"
                   padding={3}>
                   <VStack gap={1}>
@@ -526,7 +537,7 @@ export function InspectorPanel({
                   <VStack gap={1}>
                     <Heading level={3}>s06 개인화 A/B 비교</Heading>
                     <Text type="supporting" color="secondary">
-                      동일한 단톡방 이벤트에 대해 프로필 A(대중교통 25분)와
+                      동일한 단톡방 이벤트에 대해 프로필 A(대중교통 30분)와
                       프로필 B(자차·주차 필수)가 서로 다른 검증 장소를 제안하는지
                       비교합니다.
                     </Text>
@@ -543,7 +554,7 @@ export function InspectorPanel({
             ) : (
               <VStack gap={3}>
                 <AbSummaryCard
-                  label="프로필 A · 대중교통 · 25분 이내"
+                  label="프로필 A · 대중교통 · 30분 이내"
                   result={abResult.profile_a}
                   variant="muted"
                 />

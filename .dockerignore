@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+.env.*
+.pytest_cache
+__pycache__
+**/__pycache__
+web-ui/node_modules
+morimi-android
+runs/
+data/*.db*
+data/*.sqlite*

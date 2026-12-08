@@ -47,6 +47,7 @@ export interface ScenarioMessage {
   sender: string;
   timestamp: string;
   text: string;
+  is_notice?: boolean;
 }
 
 export interface ScenarioEvent {
@@ -76,8 +77,14 @@ export interface CalendarEventItem {
 
 export interface ScenarioItem {
   scenario_id: string;
+  room_key?: string;
   title: string;
   room_id: string;
+  room_name?: string;
+  short_tag?: string;
+  trigger_label?: string;
+  participants?: string[];
+  is_preset?: boolean;
   room_status: string;
   room_state?: Record<string, unknown>;
   user_profile: UserProfile;
@@ -87,6 +94,7 @@ export interface ScenarioItem {
   messages: ScenarioMessage[];
   events: ScenarioEvent[];
   calendar_events: CalendarEventItem[];
+  latest_run?: ScenarioRunResult | null;
 }
 
 export interface GateTrace {

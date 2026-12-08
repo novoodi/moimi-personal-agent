@@ -1,10 +1,10 @@
 {
-  "run_id": "run_s02_followup_schedule_conflict_fd3c2a9c",
+  "run_id": "run_s02_followup_schedule_conflict_4e57dba4",
   "scenario_id": "s02_followup_schedule_conflict",
   "scenario_title": "72시간 이어보기 + 고정 일정 충돌(신촌 시험+발목 부상) — 시간·장소 선제 조정",
   "llm_mode_used": "gemini",
   "router_model": "google_genai:gemini-3.5-flash-lite",
-  "deep_agent_model": "google_genai:gemini-3.5-flash",
+  "deep_agent_model": "google_genai:gemini-3.5-flash-lite (failover)",
   "llm_call_count": 3,
   "gates": [
     {
@@ -49,7 +49,7 @@
       "gate_number": 3,
       "gate_name": "72시간 이어보기 · 2단 LLM 라우터",
       "status": "ESCALATE",
-      "reason": "일정 충돌 및 신체적 제약(발목 부상, 많이 못 걸음)으로 인한 장소 및 시간 변경 필요",
+      "reason": "일정 충돌 및 신체적 제약 변화(발목 부상, 많이 못 걸음)가 발생하여 시간 조정과 장소 변경이 필요함",
       "llm_called": true,
       "details": {
         "route": "ESCALATE_DEEP_AGENT",
@@ -70,14 +70,15 @@
           "search_past_reviews",
           "check_weather_forecast",
           "search_and_verify_places"
-        ]
+        ],
+        "langsmith_run_id": "01a2549e-4bcf-71c8-b1a9-1864d88a408a"
       }
     },
     {
       "gate_number": 5,
       "gate_name": "모이미 3중 서버 검증 (Evidence · Guardrail · Reflection)",
       "status": "PASS",
-      "reason": "원문 근거 6건 검증 통과 (미확인 1건 제거) · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
+      "reason": "원문 근거 2건 검증 통과 · Guardrail 통과 · Reflection 제약 준수 (시도 1회)",
       "llm_called": false,
       "details": {
         "attempt": 1,
@@ -117,8 +118,8 @@
     {
       "tool_name": "read_calendar_events",
       "args": {
-        "date_from": "2026-12-12",
-        "date_to": "2026-12-12"
+        "date_from": "2026-12-10",
+        "date_to": "2026-12-15"
       },
       "result_summary": "모임일정 1건, 고정일정 1건",
       "read_only": true
@@ -134,8 +135,8 @@
     {
       "tool_name": "search_past_reviews",
       "args": {
-        "query": "강남역 실내 모임 장소 후기",
-        "top_k": 3
+        "query": "강남역 실내 식당 대중교통 주차",
+        "top_k": 5
       },
       "result_summary": "관련 후기 1건 검색",
       "read_only": true
@@ -143,7 +144,7 @@
     {
       "tool_name": "check_weather_forecast",
       "args": {
-        "city": "서울",
+        "city": "Seoul",
         "date": "2026-12-12"
       },
       "result_summary": "2026-12-12 맑음 (강수확률=10%)",
@@ -152,8 +153,8 @@
     {
       "tool_name": "search_and_verify_places",
       "args": {
-        "query": "강남역 식당",
-        "city": "서울"
+        "query": "강남역 실내 식당",
+        "city": "Seoul"
       },
       "result_summary": "장소 후보 2건 검증 완료",
       "read_only": true
@@ -165,20 +166,19 @@
     "should_speak": true,
     "silence_reason": null,
     "urgency": "IMMEDIATE",
-    "headline": "신촌 시험 일정 및 발목 부상을 고려한 모임 시간(18:30) 및 역세권 실내 장소 조정 안내",
+    "headline": "토요일 강남 저녁 모임",
     "schedule_diff": {
       "event_id": "cal_gangnam_02",
-      "before_summary": "2026-12-12 18:00~20:00 강남역 언덕골목 브런치바",
-      "after_summary": "2026-12-12 18:30~20:30 강남역 센트럴 역세권 한식다이닝",
+      "before_summary": "2026-12-12 18:00~20:00 @ 강남역 언덕골목 브런치바",
+      "after_summary": "2026-12-12 18:30~20:30 @ 강남역 센트럴 역세권 한식다이닝",
       "new_date": "2026-12-12",
       "new_start": "18:30",
       "new_end": "20:30",
       "new_location": "강남역 센트럴 역세권 한식다이닝",
       "change_highlights": [
-        "신촌 시험 종료(17:30) 후 30분 이상 이동 버퍼를 고려하여 시작 시각을 18:30으로 변경",
-        "발목 부상 및 이동 제약을 감안하여 지하철 출구 직결 역세권 실내 장소로 변경"
+        "대안 장소: 강남역 센트럴 역세권 한식다이닝"
       ],
-      "conflict_resolved": "신촌 시험 고정 일정 종료(17:30) 후 이동 시간 부족 및 도보 최소화 요청 반영"
+      "conflict_resolved": ""
     },
     "recommended_places": [
       {
@@ -192,37 +192,17 @@
         "address": "서울 강남구 테헤란로 101"
       }
     ],
-    "notice_draft": "📢 [모임 일정 및 장소 변경 안내]\n\n토요일(12/12) 모임 일정이 아래와 같이 조정되었습니다.\n\n- 일시: 2026년 12월 12일 (토) 18:30 ~ 20:30\n- 장소: 강남역 센트럴 역세권 한식다이닝 (서울 강남구 테헤란로 101)\n- 변경 사유: 신촌 시험 일정(17:30 종료) 및 이동 버퍼 감안, 발목 부상에 따른 출구 직결 역세권 실내 장소 변경\n\n확인 부탁드립니다!",
+    "notice_draft": "[모임 일정 및 장소 변경 안내]\n- 일시: 2026년 12월 12일(토) 18:30 ~ 20:30 (신촌 시험 일정 종료 후 30분 이동 버퍼 반영)\n- 장소: 강남역 센트럴 역세권 한식다이닝 (역 출구 직결 실내 매장, 발목 부상 고려하여 도보 최소화)\n- 참고: 기존 예약된 '강남역 언덕골목 브런치바'는 언덕 및 도보 문제로 변경되었습니다. 많은 참여 바랍니다!",
     "citations": [
       {
         "source_id": "ev_s02_followup_conflict",
         "source_type": "chat",
-        "quote": "아 나 토요일(2026-12-12) 17:30까지 신촌 시험 일정 겹쳐서 18시 도착 어렵고, 발목 삐어서 많이 못 걸어 ㅠ 시간 조정하고 역 바로 앞 실내 식당으로 변경해야 할 듯"
+        "quote": "[2026-12-06T12:20:00+09:00] 아 나 토요일(2026-12-12) 17:30까지 신촌 시험 일정 겹쳐서 18시 도착 어렵고,"
       },
       {
-        "source_id": "fixed_exam_01",
-        "source_type": "calendar",
-        "quote": "정보처리기사 실기 특강/시험"
-      },
-      {
-        "source_id": "cal_gangnam_02",
-        "source_type": "calendar",
-        "quote": "강남역 언덕골목 브런치바"
-      },
-      {
-        "source_id": "user_jeonghyun",
-        "source_type": "profile",
-        "quote": "좋아요: 역세권 실내"
-      },
-      {
-        "source_id": "weather:2026-12-12",
-        "source_type": "weather",
-        "quote": "맑음, 강수확률 10%"
-      },
-      {
-        "source_id": "rev_02",
-        "source_type": "review",
-        "quote": "출구 바로 연결이라 비 오거나 다리 아플 때도 걷기 거의 없어서 최고"
+        "source_id": "place:강남역 센트럴 역세권 한식다이닝",
+        "source_type": "place",
+        "quote": "강남역 센트럴 역세권 한식다이닝"
       }
     ],
     "proposed_actions": []
@@ -231,10 +211,10 @@
     {
       "tool_name": "commit_calendar_change",
       "args": {
-        "new_date": "2026-12-12",
         "new_location": "강남역 센트럴 역세권 한식다이닝",
-        "new_end": "20:30",
         "summary": "토요일 강남 저녁 모임",
+        "new_end": "20:30",
+        "new_date": "2026-12-12",
         "new_start": "18:30",
         "event_id": "cal_gangnam_02"
       },
@@ -247,8 +227,8 @@
     {
       "tool_name": "finalize_group_notice",
       "args": {
-        "notice_text": "📢 [모임 일정 및 장소 변경 안내]\n\n토요일(12/12) 모임 일정이 아래와 같이 조정되었습니다.\n\n- 일시: 2026년 12월 12일 (토) 18:30 ~ 20:30\n- 장소: 강남역 센트럴 역세권 한식다이닝 (서울 강남구 테헤란로 101)\n- 변경 사유: 신촌 시험 일정(17:30 종료) 및 이동 버퍼 감안, 발목 부상에 따른 출구 직결 역세권 실내 장소 변경\n\n확인 부탁드립니다!",
-        "room_id": "room_gangnam_02"
+        "room_id": "room_gangnam_02",
+        "notice_text": "[모임 일정 및 장소 변경 안내]\n- 일시: 2026년 12월 12일(토) 18:30 ~ 20:30 (신촌 시험 일정 종료 후 30분 이동 버퍼 반영)\n- 장소: 강남역 센트럴 역세권 한식다이닝 (역 출구 직결 실내 매장, 발목 부상 고려하여 도보 최소화)\n- 참고: 기존 예약된 '강남역 언덕골목 브런치바'는 언덕 및 도보 문제로 변경되었습니다. 많은 참여 바랍니다!"
       },
       "allowed_decisions": [
         "approve",
@@ -262,6 +242,6 @@
     "좋아요: 역세권 실내",
     "싫어요: 언덕 도보"
   ],
-  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026)",
+  "langsmith_run_url": "https://smith.langchain.com/ (project: moimi-personal-agent-2026, run_id: 01a2549e-4bcf-71c8-b1a9-1864d88a408a)",
   "error": null
 }
