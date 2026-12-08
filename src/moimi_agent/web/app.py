@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import os
+import secrets
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlencode
 
 import anyio
-from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+import httpx
+from fastapi import Body, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -89,6 +92,46 @@ def _client_ip(request: Request) -> str:
 
 _run_to_room: dict[str, str] = {}
 _run_to_variant: dict[str, str] = {}
+_oauth_states: dict[str, str] = {}
+SESSION_COOKIE = "moimi_session"
+
+
+def _current_user(request: Request) -> dict[str, Any] | None:
+    token = request.cookies.get(SESSION_COOKIE)
+    return _db.get_user_by_session(token)
+
+
+def _require_auth_user(request: Request) -> dict[str, Any]:
+    user = _current_user(request)
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="로그인이 필요합니다. (비공개 모임방 생성·초대 합류는 로그인 후 이용 가능합니다.)",
+        )
+    return user
+
+
+def _set_session_cookie(response: Response, request: Request, raw_token: str) -> None:
+    is_https = (
+        request.headers.get("x-forwarded-proto", "").lower() == "https"
+        or request.url.scheme == "https"
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        max_age=30 * 86400,
+        path="/",
+    )
+
+
+def _google_oauth_enabled() -> bool:
+    return bool(
+        _settings.google_oauth_client_id.strip()
+        and _settings.google_oauth_client_secret.strip()
+    )
 
 
 class RunRequest(BaseModel):
@@ -154,6 +197,21 @@ class LiveCheckRequest(BaseModel):
     llm_mode: str | None = None
 
 
+class AuthRegisterRequest(BaseModel):
+    email: str
+    password: str
+    display_name: str = ""
+
+
+class AuthLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class JoinRoomRequest(BaseModel):
+    invite_token: str
+
+
 def _resolve_profile_override(
     sc: dict[str, Any],
     profile_variant: Literal["default", "profile_b", "custom"],
@@ -180,6 +238,19 @@ def _get_scenario_or_404(room_key: str) -> dict[str, Any]:
     if sc is None:
         raise HTTPException(status_code=404, detail=f"Room/Scenario '{room_key}' not found")
     return sc
+
+
+def _require_room_access(room_key: str, user: dict[str, Any] | None) -> dict[str, Any]:
+    user_id = user["user_id"] if user else None
+    exists, allowed = _db.can_access_room(room_key, user_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail=f"Room/Scenario '{room_key}' not found")
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail="비공개 모임방입니다. 초대 링크로 참여한 멤버만 접근할 수 있습니다.",
+        )
+    return _get_scenario_or_404(room_key)
 
 
 async def _broadcast_room_update(room_key: str) -> None:
@@ -211,18 +282,137 @@ def health_check() -> dict[str, Any]:
     }
 
 
+@app.get("/api/auth/me")
+def auth_me(request: Request) -> dict[str, Any]:
+    user = _current_user(request)
+    return {
+        "authenticated": user is not None,
+        "user": user,
+        "oauth": {"google_enabled": _google_oauth_enabled()},
+    }
+
+
+@app.post("/api/auth/register")
+def auth_register(req: AuthRegisterRequest, request: Request, response: Response) -> dict[str, Any]:
+    try:
+        user = _db.create_user(
+            email=req.email,
+            password=req.password,
+            display_name=req.display_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    token = _db.create_session(user["user_id"])
+    _set_session_cookie(response, request, token)
+    return {"authenticated": True, "user": user}
+
+
+@app.post("/api/auth/login")
+def auth_login(req: AuthLoginRequest, request: Request, response: Response) -> dict[str, Any]:
+    user = _db.authenticate_user(email=req.email, password=req.password)
+    if user is None:
+        raise HTTPException(status_code=401, detail="이메일/아이디 또는 비밀번호가 일치하지 않습니다.")
+    token = _db.create_session(user["user_id"])
+    _set_session_cookie(response, request, token)
+    return {"authenticated": True, "user": user}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request, response: Response) -> dict[str, str]:
+    _db.delete_session(request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(key=SESSION_COOKIE, path="/")
+    return {"status": "logged_out"}
+
+
+@app.get("/api/auth/google/login")
+def auth_google_login(request: Request, join: str = "") -> RedirectResponse:
+    if not _google_oauth_enabled():
+        raise HTTPException(status_code=503, detail="Google OAuth가 설정되지 않았습니다.")
+    state = secrets.token_urlsafe(16)
+    _oauth_states[state] = join
+    base = str(request.base_url).rstrip("/")
+    if request.headers.get("x-forwarded-proto", "").lower() == "https" and base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
+    redirect_uri = f"{base}/api/auth/google/callback"
+    qs = urlencode(
+        {
+            "client_id": _settings.google_oauth_client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    return RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{qs}")
+
+
+@app.get("/api/auth/google/callback")
+async def auth_google_callback(request: Request, code: str = "", state: str = "") -> RedirectResponse:
+    if not _google_oauth_enabled():
+        raise HTTPException(status_code=503, detail="Google OAuth가 설정되지 않았습니다.")
+    if not code or state not in _oauth_states:
+        raise HTTPException(status_code=400, detail="유효하지 않은 OAuth 요청입니다.")
+    join_token = _oauth_states.pop(state, "")
+
+    base = str(request.base_url).rstrip("/")
+    if request.headers.get("x-forwarded-proto", "").lower() == "https" and base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
+    redirect_uri = f"{base}/api/auth/google/callback"
+
+    def _exchange() -> dict[str, Any]:
+        tok_resp = httpx.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": _settings.google_oauth_client_id,
+                "client_secret": _settings.google_oauth_client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+            timeout=8.0,
+        )
+        if tok_resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="Google 토큰 교환에 실패했습니다.")
+        access_token = tok_resp.json().get("access_token", "")
+        info_resp = httpx.get(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=8.0,
+        )
+        if info_resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="Google 사용자 정보 조회에 실패했습니다.")
+        return info_resp.json()
+
+    info = await anyio.to_thread.run_sync(_exchange)
+    email = str(info.get("email") or "").strip()
+    name = str(info.get("name") or email.split("@")[0]).strip()
+    if not email:
+        raise HTTPException(status_code=400, detail="Google 계정 이메일을 가져올 수 없습니다.")
+
+    user = _db.upsert_oauth_user(email=email, display_name=name, provider="google")
+    sess_token = _db.create_session(user["user_id"])
+    dest = f"/?join={join_token}" if join_token else "/"
+    resp = RedirectResponse(dest)
+    _set_session_cookie(resp, request, sess_token)
+    return resp
+
+
 @app.get("/api/scenarios")
 def list_scenarios() -> list[dict[str, Any]]:
     return _db.list_rooms(presets_only=True)
 
 
 @app.get("/api/rooms")
-def list_rooms() -> list[dict[str, Any]]:
-    return _db.list_rooms(presets_only=False)
+def list_rooms(request: Request) -> list[dict[str, Any]]:
+    user = _current_user(request)
+    return _db.list_rooms(presets_only=False, user_id=user["user_id"] if user else None)
 
 
 @app.post("/api/rooms")
-def create_room(req: CreateRoomRequest) -> dict[str, Any]:
+def create_room(req: CreateRoomRequest, request: Request) -> dict[str, Any]:
+    user = _require_auth_user(request)
     return _db.create_custom_room(
         room_name=req.room_name,
         participants=req.participants,
@@ -232,21 +422,37 @@ def create_room(req: CreateRoomRequest) -> dict[str, Any]:
         end_time=req.end_time,
         location=req.location,
         kakao_api_key=_settings.kakao_rest_api_key,
+        owner_user_id=user["user_id"],
+        owner_profile=user,
     )
 
 
+@app.post("/api/rooms/join")
+async def join_room(req: JoinRoomRequest, request: Request) -> dict[str, Any]:
+    user = _require_auth_user(request)
+    joined = _db.join_room_by_invite(req.invite_token, user)
+    if joined is None:
+        raise HTTPException(status_code=404, detail="유효하지 않거나 만료된 초대 링크입니다.")
+    await _broadcast_room_update(joined["room_key"])
+    return joined
+
+
 @app.delete("/api/rooms/{room_key}")
-def delete_room(room_key: str) -> dict[str, str]:
-    res = _db.delete_custom_room(room_key)
+def delete_room(room_key: str, request: Request) -> dict[str, str]:
+    user = _require_auth_user(request)
+    res = _db.delete_custom_room(room_key, requester_user_id=user["user_id"])
     if res == "not_found":
         raise HTTPException(status_code=404, detail=f"Room '{room_key}' not found")
     if res == "forbidden_preset":
         raise HTTPException(status_code=400, detail="Preset demo rooms cannot be deleted")
+    if res == "forbidden_not_owner":
+        raise HTTPException(status_code=403, detail="모임방 방장만 삭제할 수 있습니다.")
     return {"status": "deleted", "room_key": room_key}
 
 
 @app.put("/api/rooms/{room_key}/profile")
-async def update_room_profile(room_key: str, req: UpdateProfileRequest) -> dict[str, Any]:
+async def update_room_profile(room_key: str, req: UpdateProfileRequest, request: Request) -> dict[str, Any]:
+    _require_room_access(room_key, _current_user(request))
     try:
         profile = _db.update_profile(
             room_key,
@@ -261,7 +467,8 @@ async def update_room_profile(room_key: str, req: UpdateProfileRequest) -> dict[
 
 
 @app.post("/api/rooms/{room_key}/fixed-schedules")
-async def add_room_fixed_schedule(room_key: str, req: FixedScheduleRequest) -> dict[str, Any]:
+async def add_room_fixed_schedule(room_key: str, req: FixedScheduleRequest, request: Request) -> dict[str, Any]:
+    _require_room_access(room_key, _current_user(request))
     try:
         profile = _db.add_fixed_schedule(room_key, req.model_dump())
     except KeyError as exc:
@@ -271,7 +478,8 @@ async def add_room_fixed_schedule(room_key: str, req: FixedScheduleRequest) -> d
 
 
 @app.delete("/api/rooms/{room_key}/fixed-schedules/{event_id}")
-async def delete_room_fixed_schedule(room_key: str, event_id: str) -> dict[str, Any]:
+async def delete_room_fixed_schedule(room_key: str, event_id: str, request: Request) -> dict[str, Any]:
+    _require_room_access(room_key, _current_user(request))
     try:
         profile = _db.delete_fixed_schedule(room_key, event_id)
     except KeyError as exc:
@@ -287,7 +495,7 @@ async def live_weather_check(
     req: LiveCheckRequest | None = Body(default=None),
 ) -> dict[str, Any]:
     _beta_guard.check_ip_rate_limit(_client_ip(request))
-    sc = _get_scenario_or_404(room_key)
+    sc = _require_room_access(room_key, _current_user(request))
     cal = sc.get("calendar_events", [])
     target_date = str(cal[0].get("date")) if cal else datetime.now().strftime("%Y-%m-%d")
     target_loc = str(cal[0].get("location") or "서울") if cal else "서울"
@@ -362,7 +570,7 @@ async def live_weather_check(
 @app.post("/api/run", response_model=ScenarioRunResult)
 async def run_scenario(req: RunRequest, request: Request) -> ScenarioRunResult:
     _beta_guard.check_ip_rate_limit(_client_ip(request))
-    sc = _get_scenario_or_404(req.scenario_id)
+    sc = _require_room_access(req.scenario_id, _current_user(request))
     if req.custom_event_text and sc.get("events"):
         sc["events"][-1]["text"] = req.custom_event_text
 
@@ -393,7 +601,8 @@ async def run_scenario(req: RunRequest, request: Request) -> ScenarioRunResult:
 @app.post("/api/chat/send", response_model=ScenarioRunResult)
 async def web_chat_send(req: WebChatSendRequest, request: Request) -> ScenarioRunResult:
     _beta_guard.check_ip_rate_limit(_client_ip(request))
-    sc = _get_scenario_or_404(req.scenario_id)
+    user = _current_user(request)
+    sc = _require_room_access(req.scenario_id, user)
     existing_ids = {str(m.get("id", "")) for m in sc.get("messages", [])}
     merged_messages = list(sc.get("messages", []))
     for m in req.recent_messages:
@@ -462,7 +671,8 @@ async def web_chat_send(req: WebChatSendRequest, request: Request) -> ScenarioRu
 
 
 @app.post("/api/chat/reset/{scenario_id}")
-async def web_chat_reset(scenario_id: str) -> dict[str, Any]:
+async def web_chat_reset(scenario_id: str, request: Request) -> dict[str, Any]:
+    _require_room_access(scenario_id, _current_user(request))
     try:
         room, room_id = _db.reset_room(scenario_id, SCENARIOS_DIR, _ROOM_METADATA)
     except KeyError as exc:
@@ -473,7 +683,10 @@ async def web_chat_reset(scenario_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/hitl", response_model=ScenarioRunResult)
-async def submit_hitl(req: HitlDecisionRequest) -> ScenarioRunResult:
+async def submit_hitl(req: HitlDecisionRequest, request: Request) -> ScenarioRunResult:
+    room_key = _run_to_room.get(req.run_id)
+    if room_key is not None:
+        _require_room_access(room_key, _current_user(request))
     try:
         updated = await anyio.to_thread.run_sync(
             lambda: _orchestrator.resume_hitl(
@@ -542,7 +755,16 @@ def run_ab_test(request: Request, req: AbTestRequest | None = Body(default=None)
 
 @app.websocket("/ws/rooms/{room_key}")
 async def room_websocket(websocket: WebSocket, room_key: str, user: str = "게스트") -> None:
-    await _ws_hub.connect(room_key, websocket, user)
+    session_user = _db.get_user_by_session(websocket.cookies.get(SESSION_COOKIE))
+    exists, allowed = _db.can_access_room(
+        room_key,
+        session_user["user_id"] if session_user else None,
+    )
+    if not exists or not allowed:
+        await websocket.close(code=4403)
+        return
+    display_user = session_user["display_name"] if session_user else user
+    await _ws_hub.connect(room_key, websocket, display_user)
     await _ws_hub.broadcast_presence(room_key)
     try:
         while True:
@@ -560,8 +782,8 @@ def mobile_observe(req: MobileObserveRequest) -> ScenarioRunResult:
 
 
 @app.post("/api/mobile/hitl", response_model=ScenarioRunResult)
-async def mobile_hitl(req: HitlDecisionRequest) -> ScenarioRunResult:
-    return await submit_hitl(req)
+async def mobile_hitl(req: HitlDecisionRequest, request: Request) -> ScenarioRunResult:
+    return await submit_hitl(req, request)
 
 
 @app.post("/api/mobile/reset/{room_id}")

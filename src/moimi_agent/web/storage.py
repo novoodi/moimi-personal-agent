@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
+import secrets
 import sqlite3
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +46,8 @@ class AppDatabase:
                     trigger_label TEXT NOT NULL,
                     room_status TEXT NOT NULL DEFAULT 'OPEN',
                     is_preset INTEGER NOT NULL DEFAULT 0,
+                    owner_user_id TEXT,
+                    invite_token TEXT,
                     participants_json TEXT NOT NULL,
                     user_profile_json TEXT NOT NULL,
                     profile_b_json TEXT,
@@ -52,6 +57,31 @@ class AppDatabase:
                     past_reviews_json TEXT NOT NULL,
                     preset_events_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id TEXT PRIMARY KEY,
+                    email TEXT UNIQUE NOT NULL,
+                    display_name TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    auth_provider TEXT NOT NULL DEFAULT 'local',
+                    preferences_json TEXT NOT NULL DEFAULT '[]',
+                    max_travel_minutes INTEGER NOT NULL DEFAULT 30,
+                    transport_mode TEXT NOT NULL DEFAULT 'transit',
+                    fixed_schedules_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS room_members (
+                    room_key TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'member',
+                    joined_at TEXT NOT NULL,
+                    PRIMARY KEY (room_key, user_id)
                 );
                 CREATE TABLE IF NOT EXISTS messages (
                     id TEXT PRIMARY KEY,
@@ -70,8 +100,178 @@ class AppDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(room_key, sort_order);
                 CREATE INDEX IF NOT EXISTS idx_runs_room ON run_history(room_key, created_at);
+                CREATE INDEX IF NOT EXISTS idx_members_user ON room_members(user_id);
                 """
             )
+            # Idempotent migration for pre-existing Railway /app/data/moimi_app.db databases
+            cols = {
+                r["name"]
+                for r in self._conn.execute("PRAGMA table_info(rooms)").fetchall()
+            }
+            if "owner_user_id" not in cols:
+                self._conn.execute("ALTER TABLE rooms ADD COLUMN owner_user_id TEXT")
+            if "invite_token" not in cols:
+                self._conn.execute("ALTER TABLE rooms ADD COLUMN invite_token TEXT")
+            self._conn.commit()
+
+    # ------------------------------------------------------------------
+    # Account Authentication & Sessions
+    # ------------------------------------------------------------------
+    @staticmethod
+    def hash_password(password: str) -> str:
+        salt = secrets.token_bytes(16)
+        dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1)
+        return f"{salt.hex()}:{dk.hex()}"
+
+    @staticmethod
+    def verify_password(password: str, stored: str) -> bool:
+        try:
+            salt_hex, dk_hex = stored.split(":", 1)
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(dk_hex)
+            candidate = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1)
+            return hmac.compare_digest(candidate, expected)
+        except Exception:
+            return False
+
+    @staticmethod
+    def _sanitize_user(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "user_id": row["user_id"],
+            "email": row["email"],
+            "display_name": row["display_name"],
+            "auth_provider": row["auth_provider"],
+            "preferences": json.loads(row["preferences_json"]),
+            "max_travel_minutes": int(row["max_travel_minutes"]),
+            "transport_mode": row["transport_mode"],
+            "fixed_schedules": json.loads(row["fixed_schedules_json"]),
+        }
+
+    def create_user(
+        self,
+        email: str,
+        password: str,
+        display_name: str,
+        auth_provider: str = "local",
+    ) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        clean_name = display_name.strip() or clean_email.split("@")[0]
+        if not clean_email:
+            raise ValueError("이메일 또는 아이디를 입력해 주세요.")
+        if auth_provider == "local" and len(password) < 4:
+            raise ValueError("비밀번호는 4자 이상이어야 합니다.")
+        now = self._now_iso()
+        user_id = f"usr_{uuid.uuid4().hex[:12]}"
+        pw_hash = self.hash_password(password) if password else ""
+
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT 1 FROM users WHERE email = ?", (clean_email,)
+            ).fetchone()
+            if existing:
+                raise ValueError("이미 가입된 이메일/아이디입니다.")
+            self._conn.execute(
+                """
+                INSERT INTO users (
+                    user_id, email, display_name, password_hash, auth_provider,
+                    preferences_json, max_travel_minutes, transport_mode, fixed_schedules_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 30, 'transit', '[]', ?)
+                """,
+                (
+                    user_id,
+                    clean_email,
+                    clean_name,
+                    pw_hash,
+                    auth_provider,
+                    json.dumps(["좋아요: 역세권 실내"], ensure_ascii=False),
+                    now,
+                ),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            assert row is not None
+            return self._sanitize_user(row)
+
+    def authenticate_user(self, email: str, password: str) -> dict[str, Any] | None:
+        clean_email = email.strip().lower()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE email = ?", (clean_email,)
+            ).fetchone()
+            if row is None or not row["password_hash"]:
+                return None
+            if not self.verify_password(password, row["password_hash"]):
+                return None
+            return self._sanitize_user(row)
+
+    def upsert_oauth_user(
+        self,
+        email: str,
+        display_name: str,
+        provider: str = "google",
+    ) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        clean_name = display_name.strip() or clean_email.split("@")[0]
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE email = ?", (clean_email,)
+            ).fetchone()
+            if row is not None:
+                return self._sanitize_user(row)
+        return self.create_user(
+            email=clean_email,
+            password="",
+            display_name=clean_name,
+            auth_provider=provider,
+        )
+
+    def create_session(self, user_id: str, days: int = 30) -> str:
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        now_dt = datetime.now().astimezone()
+        expires_at = (now_dt + timedelta(days=days)).isoformat()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO sessions (token_hash, user_id, expires_at, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (token_hash, user_id, expires_at, now_dt.isoformat()),
+            )
+            self._conn.commit()
+        return raw_token
+
+    def get_user_by_session(self, raw_token: str | None) -> dict[str, Any] | None:
+        if not raw_token:
+            return None
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT user_id, expires_at FROM sessions WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if row is None:
+                return None
+            try:
+                if datetime.fromisoformat(row["expires_at"]) < datetime.now().astimezone():
+                    self._conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+                    self._conn.commit()
+                    return None
+            except Exception:
+                pass
+            u_row = self._conn.execute(
+                "SELECT * FROM users WHERE user_id = ?", (row["user_id"],)
+            ).fetchone()
+            return self._sanitize_user(u_row) if u_row else None
+
+    def delete_session(self, raw_token: str | None) -> None:
+        if not raw_token:
+            return
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        with self._lock:
+            self._conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
             self._conn.commit()
 
     @staticmethod
@@ -172,6 +372,7 @@ class AppDatabase:
 
         events = json.loads(row["preset_events_json"])
         profile_b = json.loads(row["profile_b_json"]) if row["profile_b_json"] else None
+        is_preset = bool(row["is_preset"])
         return {
             "scenario_id": room_key,
             "room_key": room_key,
@@ -183,7 +384,10 @@ class AppDatabase:
             "participants": json.loads(row["participants_json"]),
             "room_status": row["room_status"],
             "room_state": {"status": row["room_status"]},
-            "is_preset": bool(row["is_preset"]),
+            "is_preset": is_preset,
+            "is_private": not is_preset,
+            "owner_user_id": row["owner_user_id"] if "owner_user_id" in row.keys() else None,
+            "invite_token": row["invite_token"] if "invite_token" in row.keys() else None,
             "user_profile": json.loads(row["user_profile_json"]),
             "has_profile_b": profile_b is not None,
             "profile_b": profile_b,
@@ -194,17 +398,77 @@ class AppDatabase:
             "latest_run": latest_run,
         }
 
-    def list_rooms(self, presets_only: bool = False) -> list[dict[str, Any]]:
+    def list_rooms(
+        self,
+        presets_only: bool = False,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         with self._lock:
-            if presets_only:
+            if presets_only or not user_id:
                 rows = self._conn.execute(
                     "SELECT * FROM rooms WHERE is_preset = 1 ORDER BY room_key ASC"
                 ).fetchall()
             else:
                 rows = self._conn.execute(
-                    "SELECT * FROM rooms ORDER BY is_preset ASC, CASE WHEN is_preset = 0 THEN updated_at END DESC, room_key ASC"
+                    """
+                    SELECT r.* FROM rooms r
+                    LEFT JOIN room_members rm
+                      ON rm.room_key = r.room_key AND rm.user_id = ?
+                    WHERE r.is_preset = 1 OR rm.user_id IS NOT NULL
+                    ORDER BY r.is_preset ASC, CASE WHEN r.is_preset = 0 THEN r.updated_at END DESC, r.room_key ASC
+                    """,
+                    (user_id,),
                 ).fetchall()
             return [self._row_to_room_dict(r) for r in rows]
+
+    def can_access_room(self, room_key: str, user_id: str | None) -> tuple[bool, bool]:
+        """Return (room_exists, is_allowed)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT is_preset FROM rooms WHERE room_key = ?", (room_key,)
+            ).fetchone()
+            if row is None:
+                return False, False
+            if int(row["is_preset"]) == 1:
+                return True, True
+            if not user_id:
+                return True, False
+            mem = self._conn.execute(
+                "SELECT 1 FROM room_members WHERE room_key = ? AND user_id = ?",
+                (room_key, user_id),
+            ).fetchone()
+            return True, mem is not None
+
+    def join_room_by_invite(self, invite_token: str, user: dict[str, Any]) -> dict[str, Any] | None:
+        clean_tok = invite_token.strip()
+        if not clean_tok:
+            return None
+        now = self._now_iso()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM rooms WHERE invite_token = ? AND is_preset = 0",
+                (clean_tok,),
+            ).fetchone()
+            if row is None:
+                return None
+            room_key = str(row["room_key"])
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO room_members (room_key, user_id, role, joined_at)
+                VALUES (?, ?, 'member', ?)
+                """,
+                (room_key, user["user_id"], now),
+            )
+            participants = json.loads(row["participants_json"])
+            dname = str(user.get("display_name") or "").strip()
+            if dname and dname not in participants:
+                participants.append(dname)
+                self._conn.execute(
+                    "UPDATE rooms SET participants_json = ?, updated_at = ? WHERE room_key = ?",
+                    (json.dumps(participants, ensure_ascii=False), now, room_key),
+                )
+            self._conn.commit()
+            return self.get_room(room_key)
 
     def get_room(self, room_key: str) -> dict[str, Any] | None:
         with self._lock:
@@ -252,25 +516,30 @@ class AppDatabase:
         end_time: str,
         location: str,
         kakao_api_key: str = "",
+        owner_user_id: str | None = None,
+        owner_profile: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         clean_name = room_name.strip() or "새 모임방"
         clean_loc = location.strip() or "강남"
         clean_title = meeting_title.strip() or f"{clean_name} 모임"
         clean_participants = [p.strip() for p in participants if p.strip()] or ["김정현", "친구"]
-        owner_name = clean_participants[0]
+        owner_name = (owner_profile or {}).get("display_name") or clean_participants[0]
+        if owner_name not in clean_participants:
+            clean_participants.insert(0, owner_name)
         room_key = f"custom_{uuid.uuid4().hex[:8]}"
         room_id = f"room_{room_key}"
+        invite_token = secrets.token_urlsafe(16)
         now = self._now_iso()
 
         place_catalog = self._build_initial_place_catalog(clean_loc, kakao_api_key=kakao_api_key)
         user_profile = {
-            "user_id": f"user_{owner_name}",
+            "user_id": owner_user_id or f"user_{owner_name}",
             "name": owner_name,
             "goal": f"{clean_name} 일정 충돌 예방 및 맞춤 장소 조율",
-            "preferences": ["좋아요: 역세권 실내", "싫어요: 웨이팅 긴 곳"],
-            "max_travel_minutes": 30,
-            "transport_mode": "transit",
-            "fixed_schedules": [],
+            "preferences": list((owner_profile or {}).get("preferences") or ["좋아요: 역세권 실내", "싫어요: 웨이팅 긴 곳"]),
+            "max_travel_minutes": int((owner_profile or {}).get("max_travel_minutes") or 30),
+            "transport_mode": str((owner_profile or {}).get("transport_mode") or "transit"),
+            "fixed_schedules": list((owner_profile or {}).get("fixed_schedules") or []),
         }
         calendar_events = [
             {
@@ -315,18 +584,21 @@ class AppDatabase:
                 """
                 INSERT INTO rooms (
                     room_key, room_id, room_name, title, short_tag, trigger_label,
-                    room_status, is_preset, participants_json, user_profile_json,
+                    room_status, is_preset, owner_user_id, invite_token,
+                    participants_json, user_profile_json,
                     profile_b_json, calendar_events_json, place_catalog_json,
                     weather_data_json, past_reviews_json, preset_events_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', 0, ?, ?, NULL, ?, ?, ?, '[]', ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', 0, ?, ?, ?, ?, NULL, ?, ?, ?, '[]', ?, ?)
                 """,
                 (
                     room_key,
                     room_id,
                     clean_name,
                     clean_title,
-                    "MY",
+                    "비공개",
                     "호우 예보 테스트",
+                    owner_user_id,
+                    invite_token,
                     json.dumps(clean_participants, ensure_ascii=False),
                     json.dumps(user_profile, ensure_ascii=False),
                     json.dumps(calendar_events, ensure_ascii=False),
@@ -336,6 +608,14 @@ class AppDatabase:
                     now,
                 ),
             )
+            if owner_user_id:
+                self._conn.execute(
+                    """
+                    INSERT OR REPLACE INTO room_members (room_key, user_id, role, joined_at)
+                    VALUES (?, ?, 'owner', ?)
+                    """,
+                    (room_key, owner_user_id, now),
+                )
             self._conn.execute(
                 """
                 INSERT INTO messages (id, room_key, sender, timestamp, text, is_notice, sort_order)
@@ -407,15 +687,23 @@ class AppDatabase:
             }
         return catalog
 
-    def delete_custom_room(self, room_key: str) -> LiteralResult:
+    def delete_custom_room(
+        self,
+        room_key: str,
+        requester_user_id: str | None = None,
+    ) -> LiteralResult:
         with self._lock:
             row = self._conn.execute(
-                "SELECT is_preset FROM rooms WHERE room_key = ?", (room_key,)
+                "SELECT is_preset, owner_user_id FROM rooms WHERE room_key = ?", (room_key,)
             ).fetchone()
             if row is None:
                 return "not_found"
             if int(row["is_preset"]) == 1:
                 return "forbidden_preset"
+            owner = row["owner_user_id"]
+            if requester_user_id is not None and owner and owner != requester_user_id:
+                return "forbidden_not_owner"
+            self._conn.execute("DELETE FROM room_members WHERE room_key = ?", (room_key,))
             self._conn.execute("DELETE FROM messages WHERE room_key = ?", (room_key,))
             self._conn.execute("DELETE FROM run_history WHERE room_key = ?", (room_key,))
             self._conn.execute("DELETE FROM rooms WHERE room_key = ?", (room_key,))

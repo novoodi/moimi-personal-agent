@@ -75,6 +75,25 @@ export interface CalendarEventItem {
   status: string;
 }
 
+export interface AuthUser {
+  user_id: string;
+  email: string;
+  display_name: string;
+  auth_provider: string;
+  preferences?: string[];
+  max_travel_minutes?: number;
+  transport_mode?: TransportMode;
+  fixed_schedules?: FixedSchedule[];
+}
+
+export interface AuthState {
+  authenticated: boolean;
+  user: AuthUser | null;
+  oauth: {
+    google_enabled: boolean;
+  };
+}
+
 export interface ScenarioItem {
   scenario_id: string;
   room_key?: string;
@@ -85,6 +104,9 @@ export interface ScenarioItem {
   trigger_label?: string;
   participants?: string[];
   is_preset?: boolean;
+  is_private?: boolean;
+  owner_user_id?: string | null;
+  invite_token?: string | null;
   room_status: string;
   room_state?: Record<string, unknown>;
   user_profile: UserProfile;

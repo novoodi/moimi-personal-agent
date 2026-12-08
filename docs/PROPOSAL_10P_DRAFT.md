@@ -2,6 +2,8 @@
 
 - **작품명**: 모이미 퍼스널 에이전트 (Moimi Proactive)
 - **팀명**: 김정현 (개인)
+- **라이브 웹앱**: https://moimi-personal-agent-production-aeb533aa.up.railway.app
+- **GitHub 저장소**: https://github.com/novoodi/moimi-personal-agent
 - **핵심 한 줄**: *“단톡방·캘린더·날씨·장소 변화를 스스로 감시하다가, 꼭 필요한 순간에만 검증된 대안과 공지 초안을 준비하고, 잡담·중복·원문 지시에는 조용히 침묵하는 선제형 모임 비서”*
 
 ---
@@ -88,7 +90,7 @@
 
 ## Page 9. 구현 범위 · 기존 자산 활용 및 알려진 한계
 - **기존 자산(`D:\gemma4`)**: Android 온디바이스 앱(`PiiScrubber.kt`, `GuardrailService.kt`, `ReflectionService.kt`, `FeedbackRetriever`) 포팅·확장 및 [morimi-android](file:///e:/moimi-personal-agent/morimi-android) 실시간 브리지 통합
-- **이번 해커톤 신규 구현**: `LedgerStore`, `PreFilter`, `ContextStitcher` & `TwoTierRouter`(`SILENT`/`DIGEST`/`ESCALATE`), `create_deep_agent` + HITL `interrupt_on` + 429/503/504 페일오버, `EvidenceChecker`, `max_llm_calls_per_event` 상한 가드, `OpenMeteoWeatherClient`, `FastAPI Mobile Bridge` & SQLite/WebSocket 웹 채팅앱, `Dockerfile`, 24개 자동화 테스트
+- **이번 해커톤 신규 구현**: `LedgerStore`, `PreFilter`, `ContextStitcher` & `TwoTierRouter`(`SILENT`/`DIGEST`/`ESCALATE`), `create_deep_agent` + HITL `interrupt_on` + 429/503/504 페일오버, `EvidenceChecker`, `max_llm_calls_per_event` 상한 가드, `OpenMeteoWeatherClient`, `FastAPI Mobile Bridge` & 인증·비공개 방 격리 기반 SQLite/WebSocket 웹 채팅앱, `Dockerfile` (Railway 공개 베타 배포), 26개 자동화 테스트
 - **알려진 한계**: 카톡 공식 푸시 대신 모이미 웹 채팅앱/Android 앱 브리지+JSON 재생, `live` 모드 카카오 키 필요(Open-Meteo 실기상 예보는 무키 지원, 범위 초과 시 `UNKNOWN` 반환), 단일 노드 SQLite/InMemory 체크포인터 사용
 
 ---
@@ -97,7 +99,7 @@
 ```bash
 uv sync --extra dev
 cp .env.example .env   # GEMINI / ANTHROPIC / OPENAI 중 보유 키 1종 입력 (미입력 시 오프라인 scripted 자동 실행)
-uv run pytest -v       # 24건 단위/E2E 테스트 통과 확인
+uv run pytest -v       # 26건 단위/E2E 테스트 통과 확인
 uv run moimi-agent run-all
 uv run moimi-agent serve --port 8001   # http://127.0.0.1:8001 Astryx 웹 콘솔 접속
 ```

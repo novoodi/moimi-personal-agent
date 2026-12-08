@@ -53,6 +53,8 @@ import {
   LinkIcon,
   TrashIcon,
   CloudIcon,
+  UserCircleIcon,
+  ArrowRightStartOnRectangleIcon,
 } from '@heroicons/react/24/outline';
 import {themes, defaultThemeSlug} from './astryx-themes';
 import {
@@ -60,7 +62,10 @@ import {
   createRoom,
   deleteFixedSchedule,
   deleteRoom,
+  fetchAuthMe,
   fetchRooms,
+  joinRoomByInvite,
+  logoutAccount,
   resetChatRoom,
   runAbTest,
   runLiveWeatherCheck,
@@ -72,6 +77,7 @@ import {
 } from './api';
 import type {
   AbTestResult,
+  AuthUser,
   CalendarEventItem,
   FinalStatus,
   HitlDecision,
@@ -84,6 +90,7 @@ import {ScenarioSidebar} from './components/ScenarioSidebar';
 import {InspectorPanel, type InspectorTab} from './components/InspectorPanel';
 import {CreateRoomDialog} from './components/CreateRoomDialog';
 import {FixedScheduleDialog} from './components/FixedScheduleDialog';
+import {AuthDialog} from './components/AuthDialog';
 
 const MOBILE_MAX_WIDTH = 767;
 
@@ -201,6 +208,19 @@ function MoimiConsole({
   const [isUpdatingSchedule, setIsUpdatingSchedule] = useState(false);
   const [isCheckingLive, setIsCheckingLive] = useState(false);
 
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authSubtitle, setAuthSubtitle] = useState<string | undefined>(
+    undefined,
+  );
+  const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(
+    null,
+  );
+  const [pendingActionAfterAuth, setPendingActionAfterAuth] = useState<
+    'create_room' | null
+  >(null);
+
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isArtifactOpen, setIsArtifactOpen] = useState(true);
   const [isArtifactDialogOpen, setIsArtifactDialogOpen] = useState(false);
@@ -218,7 +238,11 @@ function MoimiConsole({
   const activeScenario =
     scenarios.find(s => s.scenario_id === activeId) ?? null;
 
-  const hydrateRoomState = (sc: ScenarioItem, resetTransient: boolean) => {
+  const hydrateRoomState = (
+    sc: ScenarioItem,
+    resetTransient: boolean,
+    signedUser?: AuthUser | null,
+  ) => {
     setActiveId(sc.scenario_id);
     if (resetTransient) {
       setProfileVariant('default');
@@ -231,8 +255,12 @@ function MoimiConsole({
     setRunResult(sc.latest_run ?? null);
     if (resetTransient) {
       const participants = sc.participants ?? [];
+      const activeUser = signedUser !== undefined ? signedUser : authUser;
       setCurrentSender(
-        participants[0] ?? sc.user_profile.name ?? '김정현',
+        activeUser?.display_name ??
+          participants[0] ??
+          sc.user_profile.name ??
+          '김정현',
       );
       setInspectorTab('deliverables');
     }
@@ -247,18 +275,55 @@ function MoimiConsole({
     const params = new URLSearchParams(window.location.search);
     const invitedRoom = params.get('room');
     const invitedAs = params.get('as');
+    const joinToken = params.get('join');
 
-    fetchRooms()
-      .then(list => {
+    Promise.all([fetchAuthMe(), fetchRooms()])
+      .then(async ([authState, initialRooms]) => {
         if (!active) return;
-        setScenarios(list);
-        if (list.length > 0) {
+        setAuthUser(authState.user);
+        setGoogleOAuthEnabled(authState.oauth.google_enabled);
+
+        let roomsList = initialRooms;
+        let selectedRoom: ScenarioItem | null = null;
+
+        if (joinToken) {
+          if (authState.authenticated) {
+            try {
+              const joined = await joinRoomByInvite(joinToken);
+              roomsList = await fetchRooms();
+              selectedRoom = joined;
+              window.history.replaceState({}, '', '/');
+              showToast({
+                body: `'${joined.room_name ?? joined.title}' 비공개 모임방에 참여했습니다.`,
+                uniqueID: 'join-done',
+              });
+            } catch (err) {
+              showToast({
+                type: 'error',
+                body: `초대 링크 참여 실패: ${err instanceof Error ? err.message : String(err)}`,
+                uniqueID: 'join-error',
+              });
+            }
+          } else {
+            setPendingInviteToken(joinToken);
+            setAuthSubtitle(
+              '초대받은 비공개 모임방에 입장하려면 로그인하거나 3초 만에 간편 가입하세요.',
+            );
+            setIsAuthOpen(true);
+          }
+        }
+
+        if (!active) return;
+        setScenarios(roomsList);
+        if (roomsList.length > 0) {
           const target =
+            selectedRoom ??
             (invitedRoom
-              ? list.find(r => r.scenario_id === invitedRoom)
-              : null) ?? list[0];
-          hydrateRoomState(target, true);
-          if (invitedAs) {
+              ? roomsList.find(r => r.scenario_id === invitedRoom)
+              : null) ??
+            roomsList[0];
+          hydrateRoomState(target, true, authState.user);
+          if (invitedAs && !authState.authenticated) {
             setCurrentSender(invitedAs);
           }
         }
@@ -328,7 +393,7 @@ function MoimiConsole({
       window.clearInterval(timer);
       ws.close();
     };
-  }, [activeId, currentSender]);
+  }, [activeId, currentSender, authUser?.user_id]);
 
   const handleProfileVariantChange = (next: ProfileVariant) => {
     setProfileVariant(next);
@@ -569,17 +634,90 @@ function MoimiConsole({
 
   const handleCopyInviteLink = () => {
     if (!activeScenario) return;
+    const isPrivate = activeScenario.is_preset === false && activeScenario.invite_token;
     const guestName =
       (activeScenario.participants ?? []).find(p => p !== currentSender) ??
       '친구';
-    const url = `${window.location.origin}/?room=${encodeURIComponent(activeScenario.scenario_id)}&as=${encodeURIComponent(guestName)}`;
+    const url = isPrivate
+      ? `${window.location.origin}/?join=${encodeURIComponent(activeScenario.invite_token ?? '')}`
+      : `${window.location.origin}/?room=${encodeURIComponent(activeScenario.scenario_id)}&as=${encodeURIComponent(guestName)}`;
     void copy(url).then(ok => {
       showToast({
         body: ok
-          ? `초대 링크 복사 완료 (${guestName} 역할로 새 탭에서 열어보세요)`
+          ? isPrivate
+            ? '비공개 초대 링크 복사 완료 — 이 링크로 로그인한 친구만 입장할 수 있습니다'
+            : `데모 초대 링크 복사 완료 (${guestName} 역할로 새 탭에서 열어보세요)`
           : '초대 링크 복사에 실패했습니다.',
         uniqueID: 'invite-copy',
       });
+    });
+  };
+
+  const handleOpenCreateRoom = () => {
+    if (!authUser) {
+      setPendingActionAfterAuth('create_room');
+      setAuthSubtitle(
+        '나만의 비공개 모임방을 만들려면 먼저 로그인하거나 간편 가입하세요.',
+      );
+      setIsAuthOpen(true);
+      return;
+    }
+    setIsCreateRoomOpen(true);
+  };
+
+  const handleAuthenticated = async (user: AuthUser) => {
+    setAuthUser(user);
+    setCurrentSender(user.display_name);
+    setIsAuthOpen(false);
+    setAuthSubtitle(undefined);
+
+    if (pendingInviteToken) {
+      const tok = pendingInviteToken;
+      setPendingInviteToken(null);
+      try {
+        const joined = await joinRoomByInvite(tok);
+        const list = await fetchRooms();
+        setScenarios(list);
+        hydrateRoomState(joined, true, user);
+        window.history.replaceState({}, '', '/');
+        showToast({
+          body: `'${joined.room_name ?? joined.title}' 비공개 모임방에 참여했습니다.`,
+          uniqueID: 'join-after-auth',
+        });
+        return;
+      } catch (err) {
+        showToast({
+          type: 'error',
+          body: `초대 링크 참여 실패: ${err instanceof Error ? err.message : String(err)}`,
+          uniqueID: 'join-auth-error',
+        });
+      }
+    }
+
+    const list = await fetchRooms();
+    setScenarios(list);
+    if (pendingActionAfterAuth === 'create_room') {
+      setPendingActionAfterAuth(null);
+      setIsCreateRoomOpen(true);
+    } else {
+      showToast({
+        body: `${user.display_name}님으로 로그인했습니다.`,
+        uniqueID: 'login-done',
+      });
+    }
+  };
+
+  const handleLogout = async () => {
+    await logoutAccount();
+    setAuthUser(null);
+    const list = await fetchRooms();
+    setScenarios(list);
+    if (list.length > 0) {
+      hydrateRoomState(list[0], true, null);
+    }
+    showToast({
+      body: '로그아웃되었습니다. 비공개 모임방이 목록에서 숨겨졌습니다.',
+      uniqueID: 'logout-done',
     });
   };
 
@@ -713,6 +851,39 @@ function MoimiConsole({
               }
               endContent={
                 <HStack gap={2} vAlign="center">
+                  {authUser ? (
+                    <HStack gap={1} vAlign="center">
+                      <Token
+                        label={authUser.display_name}
+                        size="sm"
+                        color="purple"
+                      />
+                      <Button
+                        label="로그아웃"
+                        variant="ghost"
+                        size="sm"
+                        isIconOnly
+                        icon={
+                          <Icon
+                            icon={ArrowRightStartOnRectangleIcon}
+                            size="sm"
+                          />
+                        }
+                        onClick={() => void handleLogout()}
+                      />
+                    </HStack>
+                  ) : (
+                    <Button
+                      label="로그인"
+                      variant="secondary"
+                      size="sm"
+                      icon={<Icon icon={UserCircleIcon} size="sm" />}
+                      onClick={() => {
+                        setAuthSubtitle(undefined);
+                        setIsAuthOpen(true);
+                      }}
+                    />
+                  )}
                   <Button
                     label={
                       colorMode === 'light'
@@ -777,7 +948,7 @@ function MoimiConsole({
                   isSavingProfile={isSavingProfile}
                   hasProfileB={Boolean(activeScenario?.has_profile_b)}
                   onSelectScenario={applyScenarioSelection}
-                  onOpenCreateRoom={() => setIsCreateRoomOpen(true)}
+                  onOpenCreateRoom={handleOpenCreateRoom}
                   onOpenFixedSchedule={() => setIsFixedScheduleOpen(true)}
                   onSaveProfile={() => void handleSaveProfile()}
                   onProfileVariantChange={handleProfileVariantChange}
@@ -804,6 +975,13 @@ function MoimiConsole({
                           <VStack gap={0}>
                             <HStack gap={2} vAlign="center" wrap="wrap">
                               <Heading level={3}>{roomName}</Heading>
+                              {activeScenario.is_preset === false && (
+                                <Token
+                                  label="비공개 · 초대 전용"
+                                  size="sm"
+                                  color="purple"
+                                />
+                              )}
                               <Token
                                 label={isLockedRoom ? '확정 잠금' : '조율 중'}
                                 size="sm"
@@ -863,17 +1041,20 @@ function MoimiConsole({
                             isDisabled={isRunning}
                             onClick={() => void handleResetRoom()}
                           />
-                          {activeScenario.is_preset === false && (
-                            <Button
-                              label="모임방 삭제"
-                              variant="ghost"
-                              size="sm"
-                              isIconOnly
-                              icon={<Icon icon={TrashIcon} size="sm" />}
-                              isDisabled={isRunning}
-                              onClick={() => void handleDeleteRoom()}
-                            />
-                          )}
+                          {activeScenario.is_preset === false &&
+                            (!activeScenario.owner_user_id ||
+                              activeScenario.owner_user_id ===
+                                authUser?.user_id) && (
+                              <Button
+                                label="모임방 삭제"
+                                variant="ghost"
+                                size="sm"
+                                isIconOnly
+                                icon={<Icon icon={TrashIcon} size="sm" />}
+                                isDisabled={isRunning}
+                                onClick={() => void handleDeleteRoom()}
+                              />
+                            )}
                         </HStack>
                       }
                     />
@@ -1304,6 +1485,15 @@ function MoimiConsole({
         onOpenChange={setIsFixedScheduleOpen}
         onAdd={handleAddFixedSchedule}
         onDelete={handleDeleteFixedSchedule}
+      />
+
+      <AuthDialog
+        isOpen={isAuthOpen}
+        subtitle={authSubtitle}
+        googleEnabled={googleOAuthEnabled}
+        pendingInviteToken={pendingInviteToken}
+        onOpenChange={setIsAuthOpen}
+        onAuthenticated={handleAuthenticated}
       />
 
       <Dialog

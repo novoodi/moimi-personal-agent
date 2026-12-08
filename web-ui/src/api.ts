@@ -1,5 +1,7 @@
 import type {
   AbTestResult,
+  AuthState,
+  AuthUser,
   HitlDecision,
   ProfileVariant,
   ScenarioItem,
@@ -195,4 +197,50 @@ export async function runLiveWeatherCheck(roomKey: string): Promise<{
     weather: Record<string, unknown> | null;
     run_result: ScenarioRunResult;
   }>(resp);
+}
+
+export async function fetchAuthMe(): Promise<AuthState> {
+  const resp = await fetch('/api/auth/me');
+  return parseJson<AuthState>(resp);
+}
+
+export async function registerAccount(params: {
+  email: string;
+  password: string;
+  display_name: string;
+}): Promise<{authenticated: boolean; user: AuthUser}> {
+  const resp = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(params),
+  });
+  return parseJson<{authenticated: boolean; user: AuthUser}>(resp);
+}
+
+export async function loginAccount(params: {
+  email: string;
+  password: string;
+}): Promise<{authenticated: boolean; user: AuthUser}> {
+  const resp = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(params),
+  });
+  return parseJson<{authenticated: boolean; user: AuthUser}>(resp);
+}
+
+export async function logoutAccount(): Promise<void> {
+  const resp = await fetch('/api/auth/logout', {method: 'POST'});
+  await parseJson<{status: string}>(resp);
+}
+
+export async function joinRoomByInvite(
+  inviteToken: string,
+): Promise<ScenarioItem> {
+  const resp = await fetch('/api/rooms/join', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({invite_token: inviteToken}),
+  });
+  return parseJson<ScenarioItem>(resp);
 }

@@ -232,9 +232,17 @@ def test_web_chat_send_stateful_silence_duplicate_and_proactive_hitl() -> None:
 
 
 def test_persistent_rooms_crud_fixed_schedule_and_websocket() -> None:
-    client = TestClient(app)
+    import uuid
 
-    # 1) Create custom room
+    client = TestClient(app)
+    unique_email = f"owner_{uuid.uuid4().hex[:6]}@moimi.kr"
+    r_reg = client.post(
+        "/api/auth/register",
+        json={"email": unique_email, "password": "pass1234", "display_name": "김정현"},
+    )
+    assert r_reg.status_code == 200
+
+    # 1) Create private custom room (authenticated)
     r_create = client.post(
         "/api/rooms",
         json={
@@ -282,11 +290,11 @@ def test_persistent_rooms_crud_fixed_schedule_and_websocket() -> None:
         fs_id = fs_list[0]["event_id"]
 
         # 3) Connect WebSocket and verify presence + live room_updated broadcast on chat send
-        with client.websocket_connect(f"/ws/rooms/{room_key}?user=박서준") as ws:
+        with client.websocket_connect(f"/ws/rooms/{room_key}") as ws:
             presence_msg = ws.receive_json()
             assert presence_msg["type"] == "presence"
             assert presence_msg["online_count"] >= 1
-            assert "박서준" in presence_msg["online_users"]
+            assert "김정현" in presence_msg["online_users"]
 
             r_chat = client.post(
                 "/api/chat/send",
@@ -356,3 +364,94 @@ def test_health_and_live_weather_check_endpoint(monkeypatch) -> None:
     assert body["weather"]["condition"] == "호우"
     assert body["run_result"]["final_status"] == "PENDING_APPROVAL"
     assert client.post("/api/chat/reset/s01_rain_outdoor_urgent").status_code == 200
+
+
+def test_private_room_isolation_and_invite_join() -> None:
+    import uuid
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    guest_client = TestClient(app)
+    user_a = TestClient(app)
+    user_b = TestClient(app)
+
+    # 1) Guest cannot create private rooms
+    assert (
+        guest_client.post(
+            "/api/rooms",
+            json={
+                "room_name": "무단 방",
+                "meeting_date": "2026-12-15",
+            },
+        ).status_code
+        == 401
+    )
+
+    # Register User A & User B
+    suffix = uuid.uuid4().hex[:6]
+    assert (
+        user_a.post(
+            "/api/auth/register",
+            json={"email": f"a_{suffix}@moimi.kr", "password": "pw1234", "display_name": "방장A"},
+        ).status_code
+        == 200
+    )
+    assert (
+        user_b.post(
+            "/api/auth/register",
+            json={"email": f"b_{suffix}@moimi.kr", "password": "pw1234", "display_name": "친구B"},
+        ).status_code
+        == 200
+    )
+
+    # 2) User A creates a private room
+    r_create = user_a.post(
+        "/api/rooms",
+        json={
+            "room_name": "비밀 연말 모임방",
+            "participants": ["방장A", "친구B"],
+            "meeting_title": "비밀 송년회",
+            "meeting_date": "2026-12-15",
+            "start_time": "19:00",
+            "end_time": "21:00",
+            "location": "성수역",
+        },
+    )
+    assert r_create.status_code == 200
+    created = r_create.json()
+    room_key = created["room_key"]
+    invite_token = created["invite_token"]
+    assert created["is_private"] is True
+    assert invite_token
+
+    try:
+        # 3) Neither Guest nor uninvited User B can see or access User A's private room
+        assert all(r["room_key"] != room_key for r in guest_client.get("/api/rooms").json())
+        assert all(r["room_key"] != room_key for r in user_b.get("/api/rooms").json())
+        assert (
+            user_b.post(
+                "/api/chat/send",
+                json={"scenario_id": room_key, "text": "몰래 들어가기", "llm_mode": "scripted"},
+            ).status_code
+            == 403
+        )
+        assert user_b.delete(f"/api/rooms/{room_key}").status_code == 403
+        with pytest.raises(WebSocketDisconnect) as ws_exc:
+            with user_b.websocket_connect(f"/ws/rooms/{room_key}"):
+                pass
+        assert ws_exc.value.code == 4403
+
+        # 4) User B joins via invite token -> now visible & accessible, but still cannot delete
+        r_join = user_b.post("/api/rooms/join", json={"invite_token": invite_token})
+        assert r_join.status_code == 200
+        assert any(r["room_key"] == room_key for r in user_b.get("/api/rooms").json())
+        assert (
+            user_b.post(
+                "/api/chat/send",
+                json={"scenario_id": room_key, "sender": "친구B", "text": "ㅋㅋㅋㅋ 반가워", "llm_mode": "scripted"},
+            ).status_code
+            == 200
+        )
+        assert user_b.delete(f"/api/rooms/{room_key}").status_code == 403
+    finally:
+        assert user_a.delete(f"/api/rooms/{room_key}").status_code == 200

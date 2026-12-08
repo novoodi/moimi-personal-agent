@@ -134,13 +134,13 @@ export function ScenarioSidebar({
                   <Token
                     label={
                       isCustom
-                        ? 'MY'
+                        ? '비공개'
                         : isLocked
                           ? '확정'
                           : (sc.short_tag ?? 'OPEN')
                     }
                     size="sm"
-                    color={isCustom ? 'green' : isLocked ? 'gray' : 'blue'}
+                    color={isCustom ? 'purple' : isLocked ? 'gray' : 'blue'}
                   />
                 }
                 onClick={() => onSelectScenario(sc)}

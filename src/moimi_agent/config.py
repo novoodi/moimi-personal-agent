@@ -46,6 +46,8 @@ class Settings:
     max_llm_calls_per_event: int = 12
     public_beta_daily_llm_cap: int = 0
     public_beta_ip_rpm: int = 0
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
 
     @property
     def has_valid_gemini_key(self) -> bool:
@@ -140,4 +142,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         langsmith_project=os.getenv("LANGSMITH_PROJECT", "moimi-personal-agent-2026").strip(),
         public_beta_daily_llm_cap=_parse_int("PUBLIC_BETA_DAILY_LLM_CAP", 0),
         public_beta_ip_rpm=_parse_int("PUBLIC_BETA_IP_RPM", 0),
+        google_oauth_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+        google_oauth_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
     )

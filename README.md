@@ -1,6 +1,7 @@
 # 모이미 퍼스널 에이전트 (Moimi Proactive)
 
 > **2026 LangChain Personal Agent Hackathon (AIFactory #9326)** 출품작 · **MIT License**  
+> **🌐 라이브 공개 베타 데모**: https://moimi-personal-agent-production-aeb533aa.up.railway.app ([`/health`](https://moimi-personal-agent-production-aeb533aa.up.railway.app/health))  
 > *“내가 매번 묻지 않아도 무엇을 해야 하는지 알아차리고, 실제로 도움이 되는 다음 단계까지 준비하되 — 새 정보가 없으면 조용히 있고, 외부 반영은 반드시 승인 후에만 실행한다.”*
 
 ---
@@ -23,7 +24,8 @@
           │
           ▼
 🖥️ Astryx 웹 채팅앱 (http://127.0.0.1:8001, web-ui/ → src/moimi_agent/web/static)
-   · SQLite 영속 모임방(`data/moimi_app.db`) + 새 모임방 생성 + 내 고정 일정 관리 + 초대 링크 WebSocket 실시간 동기화
+   · 공개 데모 방(로그인 없이 즉시 체험) + 간편 로그인/Google OAuth 기반 비공개 모임방(`?join=` 초대 전용 격리)
+   · SQLite 영속 모임방(`data/moimi_app.db`) + 새 모임방 생성 + 내 고정 일정 관리 + WebSocket 실시간 동기화
    · Open-Meteo 무키 실기상 예보 점검 + 카카오 로컬 실영업 검증(`live`) + 인라인 HITL 승인 카드
    · 토글 가능한 우측 에이전트 검증 패널(결과물·HITL / 6단 관문 / A/B 비교) + `Dockerfile` 원클릭 배포 지원
 ```
@@ -73,7 +75,7 @@ cp .env.example .env
 | `OPENAI_API_KEY` | `openai:gpt-4o-mini` / `openai:gpt-4o` *(선택: `uv sync --extra openai`)* |
 | **키 없음 (또는 `--llm scripted`)** | 내장 `ScriptedDeepAgentChatModel` — `create_deep_agent`·6개 도구·HITL 인터럽트 오프라인 재현 |
 
-### 1) 단위 & E2E 통합 테스트 실행 (25건)
+### 1) 단위 & E2E 통합 테스트 실행 (26건)
 ```bash
 uv run pytest -v
 ```
