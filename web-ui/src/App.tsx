@@ -54,6 +54,7 @@ import {
   CloudIcon,
   UserCircleIcon,
   ArrowRightStartOnRectangleIcon,
+  SparklesIcon,
 } from '@heroicons/react/24/outline';
 import {themes, defaultThemeSlug} from './astryx-themes';
 import {
@@ -92,8 +93,10 @@ import {CreateRoomDialog} from './components/CreateRoomDialog';
 import {FixedScheduleDialog} from './components/FixedScheduleDialog';
 import {AuthDialog} from './components/AuthDialog';
 import {ProfileSettingsDialog} from './components/ProfileSettingsDialog';
+import {OnboardingView} from './components/OnboardingView';
 
 const MOBILE_MAX_WIDTH = 767;
+const ONBOARDING_SEEN_KEY = 'moimi_onboarding_seen_v1';
 
 const rootStyle: CSSProperties = {
   height: '100dvh',
@@ -236,6 +239,16 @@ function MoimiConsole({
   const [profileNickname, setProfileNickname] = useState('');
   const [inspectorTab, setInspectorTab] =
     useState<InspectorTab>('deliverables');
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('join') || params.get('room')) return false;
+    try {
+      return window.localStorage.getItem(ONBOARDING_SEEN_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
 
   const rootRef = useRef<HTMLElement>(null);
   const artifactResize = useResizable({
@@ -294,6 +307,14 @@ function MoimiConsole({
         setProfileNickname(authState.user?.display_name ?? '');
         setGoogleOAuthEnabled(authState.oauth.google_enabled);
         setKakaoOAuthEnabled(Boolean(authState.oauth.kakao_enabled));
+        if (authState.authenticated) {
+          try {
+            window.localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
+          } catch {
+            // Ignore storage errors
+          }
+          setShowOnboarding(false);
+        }
 
         let roomsList = initialRooms;
         let selectedRoom: ScenarioItem | null = null;
@@ -456,20 +477,38 @@ function MoimiConsole({
     }
   };
 
-  const triggerPresetScenario = async () => {
-    if (!activeId) return;
+  const dismissOnboarding = () => {
+    try {
+      window.localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+    setShowOnboarding(false);
+  };
+
+  const triggerPresetScenario = async (overrideScenario?: ScenarioItem) => {
+    const targetId = overrideScenario?.scenario_id ?? activeId;
+    if (!targetId) return;
     setIsRunning(true);
     setHasTriggeredPreset(true);
     setInlineHitlNote('');
     try {
-      const prof = parsedProfileParams();
+      const prof = overrideScenario
+        ? {
+            custom_preferences: overrideScenario.user_profile.preferences || [],
+            custom_max_travel_minutes:
+              overrideScenario.user_profile.max_travel_minutes || 30,
+            custom_transport_mode:
+              overrideScenario.user_profile.transport_mode || 'transit',
+          }
+        : parsedProfileParams();
       const result = await runScenario({
-        scenario_id: activeId,
-        profile_variant: profileVariant,
+        scenario_id: targetId,
+        profile_variant: overrideScenario ? 'default' : profileVariant,
         ...prof,
       });
       setRunResult(result);
-      await refreshRooms(activeId);
+      await refreshRooms(targetId);
     } catch (err) {
       showToast({
         type: 'error',
@@ -479,6 +518,30 @@ function MoimiConsole({
     } finally {
       setIsRunning(false);
     }
+  };
+
+  const handleOnboardingTryDemo = () => {
+    dismissOnboarding();
+    const target =
+      scenarios.find(s => s.scenario_id === 's01_rain_outdoor_urgent') ??
+      scenarios[0];
+    if (target) {
+      hydrateRoomState(target, true);
+      void triggerPresetScenario(target);
+    }
+  };
+
+  const handleOnboardingStartPrivateRoom = () => {
+    dismissOnboarding();
+    if (!authUser) {
+      setPendingActionAfterAuth('create_room');
+      setAuthSubtitle(
+        '나만의 비공개 모임방을 만들려면 먼저 로그인하거나 간편 가입하세요.',
+      );
+      setIsAuthOpen(true);
+      return;
+    }
+    setIsCreateRoomOpen(true);
   };
 
   const handleLiveSubmit = async (value: string) => {
@@ -847,6 +910,23 @@ function MoimiConsole({
     activeScenario?.calendar_events[0] ?? null;
   const isScheduleConfirmed = activeSchedule?.status === 'CONFIRMED';
 
+  if (showOnboarding) {
+    return (
+      <VStack ref={rootRef} style={rootStyle}>
+        <style>{AI_CHAT_CSS}</style>
+        <OnboardingView
+          colorMode={colorMode}
+          onToggleColorMode={onToggleColorMode}
+          onTryDemo={handleOnboardingTryDemo}
+          onStartPrivateRoom={handleOnboardingStartPrivateRoom}
+          onBrowseApp={dismissOnboarding}
+          isAuthenticated={Boolean(authUser)}
+          userDisplayName={authUser?.display_name}
+        />
+      </VStack>
+    );
+  }
+
   return (
     <VStack ref={rootRef} style={rootStyle}>
       <style>{AI_CHAT_CSS}</style>
@@ -916,6 +996,13 @@ function MoimiConsole({
                       }}
                     />
                   )}
+                  <Button
+                    label="앱 소개"
+                    variant="ghost"
+                    size="sm"
+                    icon={<Icon icon={SparklesIcon} size="sm" />}
+                    onClick={() => setShowOnboarding(true)}
+                  />
                   <Button
                     label={
                       colorMode === 'light'
