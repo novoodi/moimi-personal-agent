@@ -39,8 +39,8 @@
 | **신규 구현** | `src/moimi_agent/agent/router.py` | 72시간 대화+알림 이어보기(`ContextStitcher`) · 2단 LLM 라우터(`SILENT` / `DIGEST` / `ESCALATE`) · 타임아웃 페일오버 |
 | **신규 구현** | `src/moimi_agent/agent/orchestrator.py` & `tools.py` | `create_deep_agent` 오케스트레이션, 6개 읽기 전용 도구 + 2개 HITL 승인 게이트 도구, `DIGEST_READY` 정기 브리핑 큐, `max_llm_calls_per_event` 상한 가드, 429/503/504 페일오버, 거절 사유 선호 학습 루프 |
 | **신규 구현** | `src/moimi_agent/agent/scripted_llm.py` | 오프라인 100% 재현용 `ScriptedDeepAgentChatModel(BaseChatModel)` |
-| **신규 구현 (Astryx 웹 채팅앱)** | `web-ui/`, `web/storage.py`, `web/ws_hub.py` | React 19 + TypeScript + Meta `@astryxdesign/core` v0.7.19 기반 웹 모임 채팅앱(SQLite 영속 모임방, 새 방 생성, 고정 일정 관리, WebSocket 다인 실시간 동기화, Open-Meteo 실시간 날씨 점검, 토글형 에이전트 검증 패널, `Dockerfile`) |
-| **신규 구현 (CLI & 테스트)** | `src/moimi_agent/cli.py`, `data/scenarios/`, `tests/` | 6종 골든 시나리오(8건 리포트), CLI(`run-all`, `ab-test`, `serve`), 단위·E2E 통합 테스트 24건 |
+| **신규 구현 (Astryx 웹 채팅앱)** | `web-ui/`, `web/storage.py`, `web/ws_hub.py` | React 19 + TypeScript + Meta `@astryxdesign/core` v0.7.19 기반 소비자 중심 모임 메신저(SQLite 영속 모임방, 세션 인증 + Google/카카오 OAuth 2.0, 비공개 방 격리 및 `?join=` 초대 참여, `내 모임방` / 접이식 `체험용 데모 방`, `ProfileSettingsDialog` 닉네임·취향·고정일정 통합 관리, WebSocket 다인 실시간 동기화, Open-Meteo 실시간 날씨, 기본 닫힘 토글형 `AI 분석` 검증 패널, `Dockerfile`) |
+| **신규 구현 (CLI & 테스트)** | `src/moimi_agent/cli.py`, `data/scenarios/`, `tests/` | 6종 골든 시나리오(8건 리포트), CLI(`run-all`, `ab-test`, `serve`), 단위·E2E 통합 테스트 28건 |
 
 ---
 

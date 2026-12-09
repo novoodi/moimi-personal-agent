@@ -37,7 +37,7 @@
 ## Page 3. 전체 시스템 아키텍처 (하이브리드 엣지 × Deep Agents × Astryx)
 - **엣지 레이어 (`morimi-android`)**: `D:\gemma4`(`gemma4_V2`) 기반 단톡방 앱. 온디바이스 `PiiScrubber.kt`로 실명·연락처를 마스킹한 뒤 `/api/mobile/observe`로 이벤트 전송.
 - **오케스트레이션 레이어 (`src/moimi_agent`)**: FastAPI + `deepagents.create_deep_agent` + SQLite 리비전 장부 + 6단 판단 관문 + 429/503/504 자동 페일오버.
-- **관제 · 시연 레이어 (`web-ui` Astryx 콘솔)**: `@astryxdesign/core` v0.7.19 기반 3단 콘솔(시나리오·개인화 레일 / 단톡방 스트림 + `ChatToolCalls` / 결과물·HITL·6단 관문·A/B 비교 인스펙터).
+- **관제 · 시연 레이어 (`web-ui` Astryx 메신저)**: `@astryxdesign/core` v0.7.19 기반 소비자 중심 모임 채팅앱(`내 모임방` vs 접이식 `체험용 데모 방`, 간편·Google·카카오 OAuth 2.0 로그인 및 `?join=` 비공개 방 격리, `내 취향 · 고정 일정` 통합 설정 모달, 단톡방 스트림 + 인라인 HITL 카드 + 상단 `AI 분석` 버튼으로 여닫는 3탭 검증 패널[기본 닫힘]).
 
 ---
 
@@ -83,14 +83,14 @@
 
 ## Page 8. 핵심 장면 상세 ② — 통제·개인화 증명 & LangSmith 트레이싱 (35점)
 - **HITL 거절 재학습 (`s05` → `s05_rerun`)**: `연남 이자카야 하루` 거절(`REJECTED`) 직후 `updated_preferences` 갱신 → 재실행 시 `연남 조용한 한식 다이닝 온기`로 교체
-- **개인화 A/B 비교 (`s06`)**: 우측 인스펙터 `A/B 비교` 탭에서 프로필 A/B 결과가 나란히 갈리는 화면 첨부
+- **개인화 A/B 비교 (`s06`)**: 상단 **`AI 분석`** 버튼으로 우측 `에이전트 검증 패널`을 열고 **`A/B 비교`** 탭에서 `s06 A/B 비교 실행` 결과(프로필 A vs 프로필 B)가 나란히 갈리는 화면 첨부
 - **LangSmith 실측 (`moimi-personal-agent-2026`)**: 전체 루트 트레이스·`run_id`·도구 호출 분포(`check_weather_forecast`, `search_and_verify_places` 등 8개 도구)·페일오버 이력 대시보드 캡처 첨부
 
 ---
 
 ## Page 9. 구현 범위 · 기존 자산 활용 및 알려진 한계
 - **기존 자산(`D:\gemma4`)**: Android 온디바이스 앱(`PiiScrubber.kt`, `GuardrailService.kt`, `ReflectionService.kt`, `FeedbackRetriever`) 포팅·확장 및 [morimi-android](file:///e:/moimi-personal-agent/morimi-android) 실시간 브리지 통합
-- **이번 해커톤 신규 구현**: `LedgerStore`, `PreFilter`, `ContextStitcher` & `TwoTierRouter`(`SILENT`/`DIGEST`/`ESCALATE`), `create_deep_agent` + HITL `interrupt_on` + 429/503/504 페일오버, `EvidenceChecker`, `max_llm_calls_per_event` 상한 가드, `OpenMeteoWeatherClient`, `FastAPI Mobile Bridge` & 인증·비공개 방 격리 기반 SQLite/WebSocket 웹 채팅앱, `Dockerfile` (Railway 공개 베타 배포), 26개 자동화 테스트
+- **이번 해커톤 신규 구현**: `LedgerStore`, `PreFilter`, `ContextStitcher` & `TwoTierRouter`(`SILENT`/`DIGEST`/`ESCALATE`), `create_deep_agent` + HITL `interrupt_on` + 429/503/504 페일오버, `EvidenceChecker`, `max_llm_calls_per_event` 상한 가드, `OpenMeteoWeatherClient`, `FastAPI Mobile Bridge` & 간편·Google·카카오 OAuth 2.0 인증·비공개 방 격리 기반 SQLite/WebSocket 메신저 웹앱, `Dockerfile` (Railway 공개 베타 배포), 28개 자동화 테스트
 - **알려진 한계**: 카톡 공식 푸시 대신 모이미 웹 채팅앱/Android 앱 브리지+JSON 재생, `live` 모드 카카오 키 필요(Open-Meteo 실기상 예보는 무키 지원, 범위 초과 시 `UNKNOWN` 반환), 단일 노드 SQLite/InMemory 체크포인터 사용
 
 ---
@@ -99,7 +99,7 @@
 ```bash
 uv sync --extra dev
 cp .env.example .env   # GEMINI / ANTHROPIC / OPENAI 중 보유 키 1종 입력 (미입력 시 오프라인 scripted 자동 실행)
-uv run pytest -v       # 26건 단위/E2E 테스트 통과 확인
+uv run pytest -v       # 28건 단위/E2E 테스트 통과 확인
 uv run moimi-agent run-all
 uv run moimi-agent serve --port 8001   # http://127.0.0.1:8001 Astryx 웹 콘솔 접속
 ```

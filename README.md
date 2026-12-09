@@ -24,10 +24,10 @@
           │
           ▼
 🖥️ Astryx 웹 채팅앱 (http://127.0.0.1:8001, web-ui/ → src/moimi_agent/web/static)
-   · 공개 데모 방(로그인 없이 즉시 체험) + 간편 로그인/Google OAuth 기반 비공개 모임방(`?join=` 초대 전용 격리)
-   · SQLite 영속 모임방(`data/moimi_app.db`) + 새 모임방 생성 + 내 고정 일정 관리 + WebSocket 실시간 동기화
-   · Open-Meteo 무키 실기상 예보 점검 + 카카오 로컬 실영업 검증(`live`) + 인라인 HITL 승인 카드
-   · 토글 가능한 우측 에이전트 검증 패널(결과물·HITL / 6단 관문 / A/B 비교) + `Dockerfile` 원클릭 배포 지원
+   · 공개 데모 방(로그인 없이 즉시 체험) + 간편 로그인 · Google OAuth · 카카오 OAuth 2.0 기반 비공개 모임방(`?join=` 초대 전용 격리)
+   · SQLite 영속 모임방(`data/moimi_app.db`) + 새 모임방 생성 + `내 모임방` / 접이식 `체험용 데모 방` + WebSocket 실시간 동기화
+   · `내 취향 · 고정 일정` 프로필 설정 모달(닉네임·취향·고정 일정 통합 관리) + Open-Meteo 무키 실기상 예보 · 인라인 HITL 승인 카드
+   · `AI 분석` 버튼으로 열고 닫는 토글형 우측 검증 패널(기본 닫힘; 결과물·HITL / 6단 관문 / A/B 비교) + `Dockerfile` 원클릭 배포 지원
 ```
 
 ### 핵심 특징 (심사 기준 100점 대응)
@@ -75,7 +75,7 @@ cp .env.example .env
 | `OPENAI_API_KEY` | `openai:gpt-4o-mini` / `openai:gpt-4o` *(선택: `uv sync --extra openai`)* |
 | **키 없음 (또는 `--llm scripted`)** | 내장 `ScriptedDeepAgentChatModel` — `create_deep_agent`·6개 도구·HITL 인터럽트 오프라인 재현 |
 
-### 1) 단위 & E2E 통합 테스트 실행 (26건)
+### 1) 단위 & E2E 통합 테스트 실행 (28건)
 ```bash
 uv run pytest -v
 ```
@@ -105,7 +105,7 @@ docker run -p 8001:8001 -e GEMINI_API_KEY=... moimi-personal-agent
 3. **Variables 추가**: `GEMINI_API_KEY` (선택: `KAKAO_REST_API_KEY`, `LANGSMITH_API_KEY`) 입력 — 일일 LLM 상한(`200회/일`) 및 IP 분당 제한(`15회/분`)이 기본 적용됩니다.
 4. **Settings → Networking → Generate Domain** 클릭 시 `*.up.railway.app` 공개 베타 URL 즉시 발급
 
-### 4) Android 모이미 앱(`morimi-android`) 연동 실행
+### 5) Android 모이미 앱(`morimi-android`) 연동 실행
 - **에뮬레이터(`Galaxy_S25_Ultra`)**: 앱이 `http://10.0.2.2:8001`로 자동 연결됩니다.
 - **실기기(USB 연결)**: `adb reverse tcp:8001 tcp:8001` 실행 시 앱이 `http://127.0.0.1:8001`로 자동 연결됩니다.
 - **APK 빌드**: `morimi-android\gradlew.bat -p morimi-android testDebugUnitTest assembleDebug`
@@ -114,6 +114,7 @@ docker run -p 8001:8001 -e GEMINI_API_KEY=... moimi-personal-agent
 
 ## 4. 제출물 문서 안내 (MIT License)
 - [`LICENSE`](LICENSE) — MIT 오픈소스 라이선스
+- [`docs/Moimi_Proactive_Proposal_10p.pdf`](docs/Moimi_Proactive_Proposal_10p.pdf) — 제출용 10쪽 설명서 최종 PDF (실제 캡처·아키텍처·LangSmith 포함)
 - [`docs/PROPOSAL_10P_DRAFT.md`](docs/PROPOSAL_10P_DRAFT.md) — 제출용 10쪽 설명서 블루프린트 (Page 1~10)
 - [`docs/DEMO_VIDEO_SCRIPT.md`](docs/DEMO_VIDEO_SCRIPT.md) — 3분 시연 영상 대본
 - [`docs/ARCHITECTURE_AND_SCOPE.md`](docs/ARCHITECTURE_AND_SCOPE.md) — Deep Agents 담당 단계 · 기존 모이미 자산 vs 신규 구현 범위 · 알려진 한계
